@@ -16,7 +16,7 @@ fun importBackup(db: PlateauDatabase, entries: List<CsvEntry>): ImportSummary {
         val seenMeasurement = q.selectAllMeasurements().executeAsList().mapTo(HashSet()) { it.plant_id to it.timestamp }
         val seenWatering = q.selectAllWateringSessions().executeAsList().mapTo(HashSet()) { it.plant_id to it.timestamp }
         val seenRemoval = q.selectAllMassRemovalEvents().executeAsList().mapTo(HashSet()) { it.plant_id to it.timestamp }
-        val seenSoilAddition = q.selectAllSoilAdditionEvents().executeAsList().mapTo(HashSet()) { it.plant_id to it.timestamp }
+       //val seenSoilAddition = q.selectAllSoilAdditionEvents().executeAsList().mapTo(HashSet()) { it.plant_id to it.timestamp }
         val seenRepotting = q.selectAllRepottingEvents().executeAsList().mapTo(HashSet()) { it.plant_id to it.timestamp }
 
         val added = linkedMapOf<String, Int>()
@@ -61,7 +61,9 @@ fun importBackup(db: PlateauDatabase, entries: List<CsvEntry>): ImportSummary {
                     extra_days = e.extraDays?.toLong(),
                     target_pot_type = e.targetPotType,
                     watering_method = e.wateringMethod,
-                    max_interval_days = e.maxIntervalDays?.toLong()
+                    max_interval_days = e.maxIntervalDays?.toLong(),
+                    origin = TODO(),
+                    source = TODO()
                 )
                 species[e.name] = q.lastInsertRowId().executeAsOne()
                 bump("species")
@@ -74,7 +76,6 @@ fun importBackup(db: PlateauDatabase, entries: List<CsvEntry>): ImportSummary {
                     name = e.name,
                     species_id = e.species?.let { lookup(species, "вид", it, e.line) },
                     room_id = e.room?.let { lookup(room, "комната", it, e.line) },
-                    pot_id = e.pot?.let { lookup(pot, "горшок", it, e.line) },
                     notes = e.notes,
                     acquisition_date = e.acquisition?.toEpochMilli() ?: System.currentTimeMillis(),
                     archived_at = e.archivedAt?.toEpochMilli(),
@@ -98,7 +99,7 @@ fun importBackup(db: PlateauDatabase, entries: List<CsvEntry>): ImportSummary {
             val pid = lookup(plant, "растение", e.plant, e.line)
             val ts = e.at.toEpochMilli()
             if (seenWatering.add(pid to ts)) {
-                q.insertWatering(pid, ts, e.volumeMl)
+                q.insertWatering(pid, ts, e.volumeMl, null /*TODO*/)
                 bump("watering")
             } else skipped++
         }
@@ -109,15 +110,6 @@ fun importBackup(db: PlateauDatabase, entries: List<CsvEntry>): ImportSummary {
             if (seenRemoval.add(pid to ts)) {
                 q.insertRemoval(pid, ts, e.grams, e.eventType, e.notes)
                 bump("removal")
-            } else skipped++
-        }
-
-        entries.filterIsInstance<SoilAdditionEntry>().forEach { e ->
-            val pid = lookup(plant, "растение", e.plant, e.line)
-            val ts = e.at.toEpochMilli()
-            if (seenSoilAddition.add(pid to ts)) {
-                q.insertSoilAddition(pid, ts, e.grams, e.soil?.let { lookup(soil, "грунт", it, e.line) }, e.notes)
-                bump("soil_addition")
             } else skipped++
         }
 

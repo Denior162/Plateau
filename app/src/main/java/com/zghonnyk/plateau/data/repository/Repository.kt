@@ -144,7 +144,12 @@ fun insertNewWatering(
 ) {
     val q = database.plateauDatabaseQueries
     q.transaction {
-        q.insertWatering(plantId, timestamp, volumeMl)
+        q.insertWatering(
+            plantId,
+            timestamp,
+            volumeMl,
+            weigh_after_minutes = null //TODO()
+        )
         if (weightAfterGrams != null) q.insertMeasurement(plantId, timestamp, weightAfterGrams)
     }
 }
@@ -189,9 +194,6 @@ fun insertNewRepotting(
 fun observeAllRepottings(db: PlateauDatabase) =
     db.plateauDatabaseQueries.selectAllRepottings().asFlow().mapToList(Dispatchers.IO)
 
-fun observeAllSoilAdditions(db: PlateauDatabase) =
-    db.plateauDatabaseQueries.selectAllSoilAdditions().asFlow().mapToList(Dispatchers.IO)
-
 fun observePhotosByPlant(db: PlateauDatabase, plantId: Long) =
     db.plateauDatabaseQueries.selectPhotosByPlant(plantId).asFlow().mapToList(Dispatchers.IO)
 
@@ -203,24 +205,6 @@ fun insertPhoto(db: PlateauDatabase, plantId: Long, timestamp: Long, filePath: S
 
 fun deletePhoto(db: PlateauDatabase, id: Long) =
     db.plateauDatabaseQueries.deletePhoto(id)
-
-fun insertNewSoilAddition(
-    db: PlateauDatabase,
-    plantId: Long,
-    timestamp: Long,
-    addedGrams: Double?,
-    soilId: Long?,
-    weightAfterGrams: Double?,
-) {
-    val q = db.plateauDatabaseQueries
-    q.transaction {
-        q.insertSoilAddition(plantId, timestamp, addedGrams, soilId, null)
-        if (weightAfterGrams != null) q.insertMeasurement(plantId, timestamp, weightAfterGrams)
-    }
-}
-
-fun deleteSoilAddition(db: PlateauDatabase, id: Long) =
-    db.plateauDatabaseQueries.deleteSoilAddition(id)
 
 fun observeAllPots(db: PlateauDatabase) =
     db.plateauDatabaseQueries.selectAllPots().asFlow().mapToList(Dispatchers.IO)

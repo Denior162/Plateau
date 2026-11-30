@@ -35,10 +35,13 @@ private const val MIN_POINTS_FOR_SLOPE = LINEAR_PARAMS + 1
 private const val INTERPOLATION_WINDOW = 3                  // точка и два соседа
 
 private const val WEIGHINGS_PER_DIFFERENCE = 2.0            // шум разности двух взвешиваний = σ·√2
-private const val UNIFORM_VARIANCE_DIVISOR = 12.0           // дисперсия равномерного квантования h²/12
-private const val QUADRATIC_TERM_DIVISOR = 2.0              // 2! из ряда exp(-u) = 1 - u + u²/2 - ...
+private const val UNIFORM_VARIANCE_DIVISOR =
+    12.0           // дисперсия равномерного квантования h²/12
+private const val QUADRATIC_TERM_DIVISOR =
+    2.0              // 2! из ряда exp(-u) = 1 - u + u²/2 - ...
 private const val OFF_DIAGONAL_MULTIPLICITY = 2.0           // G_ij и G_ji
-private const val MIN_DF_FINITE_VARIANCE = 3                // Var(t_ν) = ν/(ν-2) конечна только при ν > 2
+private const val MIN_DF_FINITE_VARIANCE =
+    3                // Var(t_ν) = ν/(ν-2) конечна только при ν > 2
 
 private fun expDf(n: Int) = n - EXP_PARAMS
 private fun linearDf(n: Int) = n - LINEAR_PARAMS
@@ -81,14 +84,11 @@ sealed interface MoistureReading {
     val tare: Tare
 
     data class Exact(
-        val percent: Double,
-        override val tare: Tare
+        val percent: Double, override val tare: Tare
     ) : MoistureReading
 
     data class Range(
-        val low: Double,
-        val high: Double,
-        override val tare: Tare
+        val low: Double, val high: Double, override val tare: Tare
     ) : MoistureReading
 }
 
@@ -125,25 +125,23 @@ private data class DecayRegression(val plateau: Double, val amplitude: Double, v
 
 private fun regressOnDecay(
     k: Double, days: List<Double>, weights: List<Double>, wMean: Double
-): DecayRegression? =
-    days.map { exp(-k * it) }.let { decay ->
-        val xMean = decay.average()
-        val sxx = decay.sumOf { (it - xMean).pow(2) }
-        val amplitude = decay.zip(weights).sumOf { (x, w) -> (x - xMean) * (w - wMean) } / sxx
-        val plateau = wMean - amplitude * xMean
-        if (sxx < MIN_VARIANCE || amplitude <= 0.0 || plateau <= 0.0) null
-        else DecayRegression(
-            plateau,
-            amplitude,
-            decay.zip(weights).sumOf { (x, w) -> (plateau + amplitude * x - w).pow(2) }
-        )
-    }
+): DecayRegression? = days.map { exp(-k * it) }.let { decay ->
+    val xMean = decay.average()
+    val sxx = decay.sumOf { (it - xMean).pow(2) }
+    val amplitude = decay.zip(weights).sumOf { (x, w) -> (x - xMean) * (w - wMean) } / sxx
+    val plateau = wMean - amplitude * xMean
+    if (sxx < MIN_VARIANCE || amplitude <= 0.0 || plateau <= 0.0) null
+    else DecayRegression(
+        plateau,
+        amplitude,
+        decay.zip(weights).sumOf { (x, w) -> (plateau + amplitude * x - w).pow(2) })
+}
 
 // F-статистика экспоненты против прямой (на один параметр больше)
 private fun fStatistic(expRmse: Double, linearRmse: Double, n: Int): Double =
-    if (n > EXP_PARAMS)
-        expDf(n) * (linearRmse.pow(2) * linearDf(n) - expRmse.pow(2) * expDf(n)) /
-                maxOf(MIN_VARIANCE, expRmse.pow(2) * expDf(n))
+    if (n > EXP_PARAMS) expDf(n) * (linearRmse.pow(2) * linearDf(n) - expRmse.pow(2) * expDf(n)) / maxOf(
+        MIN_VARIANCE, expRmse.pow(2) * expDf(n)
+    )
     else 0.0
 
 // T² ~ F(1, df), поэтому критическое F равно квадрату t-квантиля
@@ -159,10 +157,9 @@ private fun isExpIdentifiable(
     sigma: Double,
     fCrit: Double
 ): Boolean =
-    n > EXP_PARAMS &&
-            expRmse < linearRmse &&
-            k > ln(1.0 + sigma / amplitude) / span &&
-            fStatistic(expRmse, linearRmse, n) >= fCrit
+    n > EXP_PARAMS && expRmse < linearRmse && k > ln(1.0 + sigma / amplitude) / span && fStatistic(
+        expRmse, linearRmse, n
+    ) >= fCrit
 
 private fun fitForK(
     k: Double,
@@ -175,22 +172,23 @@ private fun fitForK(
     linearRmse: Double,
     sigma: Double,
     fCrit: Double
-): ExpFit? =
-    regressOnDecay(k, days, weights, wMean)?.let { fit ->
-        sqrt(fit.rss / maxOf(MIN_DEGREES_OF_FREEDOM, expDf(n))).let { rmse ->
-            ExpFit(
-                plateauWeight = fit.plateau,
-                amplitude = fit.amplitude,
-                k = k,
-                t0 = t0,
-                rmse = rmse,
-                lastDay = span,
-                isIdentifiable = isExpIdentifiable(rmse, linearRmse, n, k, span, fit.amplitude, sigma, fCrit),
-                fStat = fStatistic(rmse, linearRmse, n),
-                kSpan = k * span
-            )
-        }
+): ExpFit? = regressOnDecay(k, days, weights, wMean)?.let { fit ->
+    sqrt(fit.rss / maxOf(MIN_DEGREES_OF_FREEDOM, expDf(n))).let { rmse ->
+        ExpFit(
+            plateauWeight = fit.plateau,
+            amplitude = fit.amplitude,
+            k = k,
+            t0 = t0,
+            rmse = rmse,
+            lastDay = span,
+            isIdentifiable = isExpIdentifiable(
+                rmse, linearRmse, n, k, span, fit.amplitude, sigma, fCrit
+            ),
+            fStat = fStatistic(rmse, linearRmse, n),
+            kSpan = k * span
+        )
     }
+}
 
 private fun List<Measurement>.fitExponential(sigma: Double, confidence: Double): ExpFit? =
     takeIf { size >= MIN_POINTS_FOR_EXP_FIT }?.let { ms ->
@@ -201,16 +199,15 @@ private fun List<Measurement>.fitExponential(sigma: Double, confidence: Double):
 
 private fun List<Measurement>.fitPrepared(
     t0: Instant, weights: List<Double>, sigma: Double, fCrit: Double
-): ExpFit? =
-    map { it.timestamp daysSince t0 }.let { days ->
-        days.last().takeIf { it > 0.0 }?.let { span ->
-            val wMean = weights.average()
-            val linRmse = linearRmse(days, weights)
-            kCandidates(span).mapNotNull { k ->
-                fitForK(k, days, weights, wMean, size, t0, span, linRmse, sigma, fCrit)
-            }.minByOrNull { it.rmse }
-        }
+): ExpFit? = map { it.timestamp daysSince t0 }.let { days ->
+    days.last().takeIf { it > 0.0 }?.let { span ->
+        val wMean = weights.average()
+        val linRmse = linearRmse(days, weights)
+        kCandidates(span).mapNotNull { k ->
+            fitForK(k, days, weights, wMean, size, t0, span, linRmse, sigma, fCrit)
+        }.minByOrNull { it.rmse }
     }
+}
 
 data class MeasurementWithRate(
     val id: MeasurementId,
@@ -228,8 +225,7 @@ sealed interface DryingForecast {
 
     // Линейная стадия: кривая ещё не загнулась, плато предсказать нельзя, но скорость известна
     data class ConstantRate(
-        override val recommendedInterval: Duration?,
-        val rateGramsPerDay: Double
+        override val recommendedInterval: Duration?, val rateGramsPerDay: Double
     ) : DryingForecast
 
     sealed interface Active : DryingForecast {
@@ -274,11 +270,9 @@ private val NO_RESIDUALS = ResidualStats(0.0, 0, 0.0)
 // Невязка точки относительно линейной интерполяции по двум соседям.
 // Если время не строго возрастает, фаза в оценку шума не входит.
 private fun List<Measurement>.triplets(): List<Triplet> =
-    firstOrNull()?.timestamp
-        ?.let { t0 -> map { (it.timestamp daysSince t0) to it.weightGrams } }
+    firstOrNull()?.timestamp?.let { t0 -> map { (it.timestamp daysSince t0) to it.weightGrams } }
         ?.takeIf { pts -> pts.zipWithNext().all { (p, q) -> q.first > p.first } }
-        ?.windowed(INTERPOLATION_WINDOW)
-        ?.map { (p0, p1, p2) ->
+        ?.windowed(INTERPOLATION_WINDOW)?.map { (p0, p1, p2) ->
             ((p1.first - p0.first) / (p2.first - p0.first)).let { right ->
                 Triplet(
                     left = 1.0 - right,
@@ -286,34 +280,35 @@ private fun List<Measurement>.triplets(): List<Triplet> =
                     residual = p1.second - ((1.0 - right) * p0.second + right * p2.second)
                 )
             }
-        }
-        .orEmpty()
+        }.orEmpty()
 
 // tr(G²): диагональ + соседние тройки (лаг 1) + через одну (лаг 2)
-private fun List<Triplet>.stats(): ResidualStats =
-    ResidualStats(
-        sumSquares = sumOf { it.residual.pow(2) / it.normSq },
-        count = size,
-        gramSquares = size + OFF_DIAGONAL_MULTIPLICITY * (
-                zipWithNext { p, q -> (-q.left - p.right).pow(2) / (p.normSq * q.normSq) }.sum() +
-                        zip(drop(2)) { p, q -> (p.right * q.left).pow(2) / (p.normSq * q.normSq) }.sum()
-                )
-    )
+private fun List<Triplet>.stats(): ResidualStats = ResidualStats(
+    sumSquares = sumOf { it.residual.pow(2) / it.normSq },
+    count = size,
+    gramSquares = size + OFF_DIAGONAL_MULTIPLICITY * (zipWithNext { p, q ->
+        (-q.left - p.right).pow(2) / (p.normSq * q.normSq)
+    }.sum() + zip(drop(2)) { p, q -> (p.right * q.left).pow(2) / (p.normSq * q.normSq) }.sum())
+)
 
-private fun ResidualStats.sigma(displayStepGrams: Double): Double? =
-    takeIf { count > 0 }
-        ?.let { maxOf(sqrt(sumSquares / count), displayStepGrams / sqrt(UNIFORM_VARIANCE_DIVISOR)) }
+private fun ResidualStats.sigma(displayStepGrams: Double): Double? = takeIf { count > 0 }?.let {
+    maxOf(
+        sqrt(sumSquares / count), displayStepGrams / sqrt(UNIFORM_VARIANCE_DIVISOR)
+    )
+}
 
 private fun ResidualStats.noise(displayStepGrams: Double): Noise? =
-    sigma(displayStepGrams)
-        ?.let { sigma -> Noise(sigma, (count.toDouble().pow(2) / gramSquares).toInt()) }
-        ?.takeIf { it.df >= MIN_DF_FINITE_VARIANCE }
+    sigma(displayStepGrams)?.let { sigma ->
+        Noise(
+            sigma, (count.toDouble().pow(2) / gramSquares).toInt()
+        )
+    }?.takeIf { it.df >= MIN_DF_FINITE_VARIANCE }
 
 // Шум весов это свойство весов, а не горшка: считаем по всей истории растения
 fun History.noise(config: DryingConfig): Noise? =
-    flatMap { it.phases }
-        .fold(NO_RESIDUALS) { acc, phase -> acc + phase.measurements.triplets().stats() }
-        .noise(config.displayStepGrams)
+    flatMap { it.phases }.fold(NO_RESIDUALS) { acc, phase ->
+        acc + phase.measurements.triplets().stats()
+    }.noise(config.displayStepGrams)
 
 // Разность двух взвешиваний имеет шум σ·√2; порог детекции при заданном confidence
 private fun Noise.minSignal(confidence: Double): Double? =
@@ -352,21 +347,22 @@ private fun hingeRss(days: List<Double>, weights: List<Double>, breakIndex: Int)
 // Штраф ln K учитывает перебор K кандидатов на точку разрыва.
 private fun regimeStart(days: List<Double>, weights: List<Double>): Int =
     (LINEAR_PARAMS until days.size - LINEAR_PARAMS).let { candidates ->
-        candidates
-            .mapNotNull { i -> hingeRss(days, weights, i)?.let { i to it } }
-            .minByOrNull { (_, rss) -> rss }
-            ?.takeIf { (_, rss) ->
-                bic(rss, days.size, HINGE_PARAMS) + ln(candidates.count().toDouble()) <
-                        bic(lineRss(days, weights), days.size, LINEAR_PARAMS)
-            }
-            ?.first
-            ?: 0
+        candidates.mapNotNull { i -> hingeRss(days, weights, i)?.let { i to it } }
+            .minByOrNull { (_, rss) -> rss }?.takeIf { (_, rss) ->
+                bic(rss, days.size, HINGE_PARAMS) + ln(candidates.count().toDouble()) < bic(
+                    lineRss(
+                        days, weights
+                    ), days.size, LINEAR_PARAMS
+                )
+            }?.first ?: 0
     }
 
 private fun List<Measurement>.currentRegime(): List<Measurement> =
-    firstOrNull()?.timestamp
-        ?.let { t0 -> drop(regimeStart(map { it.timestamp daysSince t0 }, map { it.weightGrams })) }
-        .orEmpty()
+    firstOrNull()?.timestamp?.let { t0 ->
+        drop(
+            regimeStart(map { it.timestamp daysSince t0 }, map { it.weightGrams })
+        )
+    }.orEmpty()
 
 private fun List<Double>.sxx(): Double = average().let { m -> sumOf { (it - m).pow(2) } }
 
@@ -374,17 +370,14 @@ private fun List<Double>.sxx(): Double = average().let { m -> sumOf { (it - m).p
 private fun List<Measurement>.significantRate(sigma: Double, t: Double): Double? =
     first().timestamp.let { t0 ->
         map { it.timestamp daysSince t0 }.let { days ->
-            linearSlope(days, map { it.weightGrams })
-                ?.let { -it }
+            linearSlope(days, map { it.weightGrams })?.let { -it }
                 ?.takeIf { rate -> rate > 0.0 && rate >= t * sigma / sqrt(days.sxx()) }
         }
     }
 
 private fun List<Measurement>.currentRate(noise: Noise, confidence: Double): Double? =
     studentT(confidence, noise.df)?.let { t ->
-        currentRegime()
-            .takeIf { it.size >= MIN_POINTS_FOR_SLOPE }
-            ?.significantRate(noise.sigma, t)
+        currentRegime().takeIf { it.size >= MIN_POINTS_FOR_SLOPE }?.significantRate(noise.sigma, t)
     }
 
 fun ActiveDryingPhase.analyzeDrying(config: DryingConfig, noise: Noise?): DryingForecast =
@@ -402,15 +395,16 @@ fun ActiveDryingPhase.analyzeDrying(config: DryingConfig, noise: Noise?): Drying
         }
     } ?: DryingForecast.InsufficientData(null)
 
-private fun ExpFit.toActive(epsilon: Double, minSignal: Double, fallback: Duration?): DryingForecast.Active =
-    rateAt(lastDay).let { rate ->
-        (optimalInterval(amplitude * exp(-k * lastDay), k, minSignal) ?: fallback).let { interval ->
-            daysUntilPlateau(epsilon, lastDay).let { days ->
-                if (rate <= epsilon) DryingForecast.NearPlateau(interval, rate, days, this)
-                else DryingForecast.StillDrying(interval, rate, days, this)
-            }
+private fun ExpFit.toActive(
+    epsilon: Double, minSignal: Double, fallback: Duration?
+): DryingForecast.Active = rateAt(lastDay).let { rate ->
+    (optimalInterval(amplitude * exp(-k * lastDay), k, minSignal) ?: fallback).let { interval ->
+        daysUntilPlateau(epsilon, lastDay).let { days ->
+            if (rate <= epsilon) DryingForecast.NearPlateau(interval, rate, days, this)
+            else DryingForecast.StillDrying(interval, rate, days, this)
         }
     }
+}
 
 private fun calculateRate(previous: Measurement, current: Measurement): MeasurementWithRate =
     (current.timestamp daysSince previous.timestamp).let { days ->
@@ -422,26 +416,23 @@ private fun calculateRate(previous: Measurement, current: Measurement): Measurem
         )
     }
 
-fun List<Measurement>.withRates(): List<MeasurementWithRate> =
-    mapIndexed { index, current ->
-        if (index == 0) MeasurementWithRate(current.id, current.timestamp, current.weightGrams, null)
-        else calculateRate(this[index - 1], current)
-    }
+fun List<Measurement>.withRates(): List<MeasurementWithRate> = mapIndexed { index, current ->
+    if (index == 0) MeasurementWithRate(
+        current.id, current.timestamp, current.weightGrams, null
+    )
+    else calculateRate(this[index - 1], current)
+}
 
 // Нижняя граница: за интервал вес меняется на minSignal (первая производная).
 // Верхняя граница: за интервал отклонение кривой от касательной достигает minSignal (вторая производная):
 // R·(k·dt - 1 + exp(-k·dt)) ≈ R·(k·dt)²/2 = minSignal.
 // Если остаток воды не больше minSignal, кривая неотличима от асимптоты.
 private fun optimalInterval(remaining: Double, k: Double, minSignal: Double): Duration? =
-    remaining.takeIf { it > minSignal }
-        ?.let { r ->
-            maxOf(
-                -ln(1.0 - minSignal / r) / k,
-                sqrt(QUADRATIC_TERM_DIVISOR * minSignal / r) / k
-            )
-        }
-        ?.takeUnless { it.isNaN() }
-        ?.days
+    remaining.takeIf { it > minSignal }?.let { r ->
+        maxOf(
+            -ln(1.0 - minSignal / r) / k, sqrt(QUADRATIC_TERM_DIVISOR * minSignal / r) / k
+        )
+    }?.takeUnless { it.isNaN() }?.days
 
 data class DryingConfig(
     val epsilon: Double = 1.0,
@@ -455,12 +446,10 @@ data class DryingConfig(
 
 private fun linearSlope(days: List<Double>, weights: List<Double>): Double? =
     days.average().let { dMean ->
-        days.sumOf { (it - dMean) * (it - dMean) }
-            .takeIf { it >= MIN_VARIANCE }
-            ?.let { sdd ->
-                val wMean = weights.average()
-                days.zip(weights).sumOf { (d, w) -> (d - dMean) * (w - wMean) } / sdd
-            }
+        days.sumOf { (it - dMean) * (it - dMean) }.takeIf { it >= MIN_VARIANCE }?.let { sdd ->
+            val wMean = weights.average()
+            days.zip(weights).sumOf { (d, w) -> (d - dMean) * (w - wMean) } / sdd
+        }
     }
 
 private fun linearRmse(days: List<Double>, weights: List<Double>): Double =
@@ -497,11 +486,7 @@ data class Prediction(
 )
 
 private data class ModelBasis(
-    val basis: Basis,
-    val xs: List<Double>,
-    val x0: Double,
-    val expected: Double,
-    val rmse: Double
+    val basis: Basis, val xs: List<Double>, val x0: Double, val expected: Double, val rmse: Double
 )
 
 private fun Basis.parameters(): Int = when (this) {
@@ -511,35 +496,32 @@ private fun Basis.parameters(): Int = when (this) {
 
 private fun prepareBasis(
     history: List<Measurement>, at: Instant, sigma: Double, confidence: Double
-): ModelBasis? =
-    history.first().timestamp.let { t0 ->
-        history.map { it.timestamp daysSince t0 }.let { days ->
-            history.map { it.weightGrams }.let { weights ->
-                (at daysSince t0).let { atDay ->
-                    history.fitExponential(sigma, confidence)
-                        ?.takeIf { it.isIdentifiable }
-                        ?.let { fit ->
-                            ModelBasis(
-                                basis = Basis.EXPONENTIAL,
-                                xs = days.map { exp(-fit.k * it) },
-                                x0 = exp(-fit.k * atDay),
-                                expected = fit.weightAt(atDay),
-                                rmse = fit.rmse
-                            )
-                        }
-                        ?: linearSlope(days, weights)?.let { slope ->
-                            ModelBasis(
-                                basis = Basis.LINEAR,
-                                xs = days,
-                                x0 = atDay,
-                                expected = weights.average() + slope * (atDay - days.average()),
-                                rmse = linearRmse(days, weights)
-                            )
-                        }
+): ModelBasis? = history.first().timestamp.let { t0 ->
+    history.map { it.timestamp daysSince t0 }.let { days ->
+        history.map { it.weightGrams }.let { weights ->
+            (at daysSince t0).let { atDay ->
+                history.fitExponential(sigma, confidence)?.takeIf { it.isIdentifiable }
+                    ?.let { fit ->
+                        ModelBasis(
+                            basis = Basis.EXPONENTIAL,
+                            xs = days.map { exp(-fit.k * it) },
+                            x0 = exp(-fit.k * atDay),
+                            expected = fit.weightAt(atDay),
+                            rmse = fit.rmse
+                        )
+                    } ?: linearSlope(days, weights)?.let { slope ->
+                    ModelBasis(
+                        basis = Basis.LINEAR,
+                        xs = days,
+                        x0 = atDay,
+                        expected = weights.average() + slope * (atDay - days.average()),
+                        rmse = linearRmse(days, weights)
+                    )
                 }
             }
         }
     }
+}
 
 private fun ModelBasis.halfWidth(n: Int, noise: Double, confidence: Double): Double? =
     xs.average().let { xMean ->
@@ -552,35 +534,35 @@ private fun ModelBasis.halfWidth(n: Int, noise: Double, confidence: Double): Dou
 
 private fun ModelBasis.toPrediction(
     half: Double, history: List<Measurement>, displayStepGrams: Double, noise: Double
-): Prediction =
-    (expected - half).coerceAtLeast(0.0).let { low ->
-        Prediction(
-            grams = expected,
-            low = low,
-            high = min(expected + half, history.last().weightGrams + displayStepGrams).coerceAtLeast(low),
-            basis = basis,
-            debugMetadata = "n=${history.size}, noise=%.2f".format(noise)
-        )
-    }
+): Prediction = (expected - half).coerceAtLeast(0.0).let { low ->
+    Prediction(
+        grams = expected,
+        low = low,
+        high = min(
+            expected + half, history.last().weightGrams + displayStepGrams
+        ).coerceAtLeast(low),
+        basis = basis,
+        debugMetadata = "n=${history.size}, noise=%.2f".format(noise)
+    )
+}
 
 // σ нужен здесь только для проверки идентифицируемости, поэтому берём оценку по самой истории
 // без ограничения на степени свободы (иначе проверка отключилась бы при n < 8)
 fun predictWeight(
-    history: List<Measurement>,
-    at: Instant,
-    config: DryingConfig
-): Prediction? =
-    history.takeIf { it.size >= MIN_POINTS_FOR_EXP_FIT }?.let { h ->
-        h.triplets().stats().sigma(config.displayStepGrams)?.let { sigma ->
-            prepareBasis(h, at, sigma, config.confidence)?.let { model ->
-                maxOf(model.rmse, config.displayStepGrams / sqrt(UNIFORM_VARIANCE_DIVISOR)).let { noise ->
-                    model.halfWidth(h.size, noise, config.confidence)?.let { half ->
-                        model.toPrediction(half, h, config.displayStepGrams, noise)
-                    }
+    history: List<Measurement>, at: Instant, config: DryingConfig
+): Prediction? = history.takeIf { it.size >= MIN_POINTS_FOR_EXP_FIT }?.let { h ->
+    h.triplets().stats().sigma(config.displayStepGrams)?.let { sigma ->
+        prepareBasis(h, at, sigma, config.confidence)?.let { model ->
+            maxOf(
+                model.rmse, config.displayStepGrams / sqrt(UNIFORM_VARIANCE_DIVISOR)
+            ).let { noise ->
+                model.halfWidth(h.size, noise, config.confidence)?.let { half ->
+                    model.toPrediction(half, h, config.displayStepGrams, noise)
                 }
             }
         }
     }
+}
 
 fun assessMeasurement(
     history: List<Measurement>, candidate: Double, at: Instant, config: DryingConfig
@@ -597,9 +579,7 @@ fun assessMeasurement(
 // ---------------------------------------------------------------------------
 
 private data class DecaySeries(
-    val days: List<Double>,
-    val weights: List<Double>,
-    val startedBy: PhaseStart
+    val days: List<Double>, val weights: List<Double>, val startedBy: PhaseStart
 ) {
     private val wMean = weights.average()
     fun regress(k: Double): DecayRegression? = regressOnDecay(k, days, weights, wMean)
@@ -607,60 +587,56 @@ private data class DecaySeries(
 
 private data class PooledDecay(val k: Double, val wateredAmplitude: Double)
 
-private fun AnalyzedPhase.decaySeries(): DecaySeries =
-    phase.measurements.let { ms ->
-        ms.first().timestamp.let { t0 ->
-            DecaySeries(ms.map { it.timestamp daysSince t0 }, ms.map { it.weightGrams }, phase.startedBy)
-        }
+private fun AnalyzedPhase.decaySeries(): DecaySeries = phase.measurements.let { ms ->
+    ms.first().timestamp.let { t0 ->
+        DecaySeries(
+            ms.map { it.timestamp daysSince t0 }, ms.map { it.weightGrams }, phase.startedBy
+        )
     }
+}
 
 // Общий k для всех фаз: профильный МНК (у каждой фазы свои плато и амплитуда).
 // Шум весов одинаков во всех фазах, поэтому сумма RSS без весов даёт оценку максимального правдоподобия.
 private fun List<DecaySeries>.pooledRss(k: Double): Double? =
-    fold<DecaySeries, Double?>(0.0) { acc, s -> acc?.let { total -> s.regress(k)?.let { total + it.rss } } }
+    fold<DecaySeries, Double?>(0.0) { acc, s ->
+        acc?.let { total ->
+            s.regress(k)?.let { total + it.rss }
+        }
+    }
 
 // Амплитуда на первом взвешивании после полива: только фазы, начатые поливом
 private fun List<DecaySeries>.wateredAmplitude(k: Double): Double? =
-    filter { it.startedBy is PhaseStart.Watering }
-        .mapNotNull { it.regress(k)?.amplitude }
-        .takeIf { it.isNotEmpty() }
-        ?.average()
+    filter { it.startedBy is PhaseStart.Watering }.mapNotNull { it.regress(k)?.amplitude }
+        .takeIf { it.isNotEmpty() }?.average()
 
 private fun List<DecaySeries>.pooledDecay(): PooledDecay? =
     takeIf { it.isNotEmpty() }?.let { series ->
-        kCandidates(series.maxOf { it.days.last() })
-            .mapNotNull { k -> series.pooledRss(k)?.let { rss -> k to rss } }
-            .minByOrNull { (_, rss) -> rss }
-            ?.first
-            ?.let { k -> series.wateredAmplitude(k)?.let { PooledDecay(k, it) } }
+        kCandidates(series.maxOf { it.days.last() }).mapNotNull { k ->
+            series.pooledRss(k)?.let { rss -> k to rss }
+        }.minByOrNull { (_, rss) -> rss }?.first?.let { k ->
+            series.wateredAmplitude(k)?.let { PooledDecay(k, it) }
+        }
     }
 
 private fun List<Measurement>.elapsedDays(): Double =
     firstOrNull()?.let { first -> last().timestamp daysSince first.timestamp } ?: 0.0
 
 private fun AnalyzedPhase.needsPriorInterval(): Boolean =
-    phase.startedBy is PhaseStart.Watering &&
-            forecast is DryingForecast.InsufficientData &&
-            forecast.recommendedInterval == null
+    phase.startedBy is PhaseStart.Watering && forecast is DryingForecast.InsufficientData && forecast.recommendedInterval == null
 
 private fun List<AnalyzedPhase>.currentEpoch(): List<AnalyzedPhase> =
     subList(indexOfLast { it.phase.startedBy is PhaseStart.Repotting }.coerceAtLeast(0), size)
 
 // Сухой вес по последней идентифицируемой фазе; обрезки после неё уменьшают его на removedGrams
 // (если вес обрезанного неизвестен, сухой вес неизвестен)
-private fun List<AnalyzedPhase>.dryWeightBeforeCurrent(): Double? =
-    dropLast(1).let { previous ->
-        previous.indexOfLast { it.forecast is DryingForecast.Active }
-            .takeIf { it >= 0 }
-            ?.let { i ->
-                previous.drop(i + 1)
-                    .map { it.phase.startedBy }
-                    .filterIsInstance<PhaseStart.Pruning>()
-                    .fold<PhaseStart.Pruning, Double?>(
-                        (previous[i].forecast as DryingForecast.Active).expFit.plateauWeight
-                    ) { dry, pruning -> dry?.let { d -> pruning.removedGrams?.let { d - it } } }
-            }
+private fun List<AnalyzedPhase>.dryWeightBeforeCurrent(): Double? = dropLast(1).let { previous ->
+    previous.indexOfLast { it.forecast is DryingForecast.Active }.takeIf { it >= 0 }?.let { i ->
+        previous.drop(i + 1).map { it.phase.startedBy }.filterIsInstance<PhaseStart.Pruning>()
+            .fold<PhaseStart.Pruning, Double?>(
+                (previous[i].forecast as DryingForecast.Active).expFit.plateauWeight
+            ) { dry, pruning -> dry?.let { d -> pruning.removedGrams?.let { d - it } } }
     }
+}
 
 // Остаток воды: фактический вес минус сухой вес; если данных не хватает, средняя амплитуда прошлых поливов
 private fun List<AnalyzedPhase>.remainingWater(decay: PooledDecay): Double =
@@ -671,17 +647,16 @@ private fun List<AnalyzedPhase>.remainingWater(decay: PooledDecay): Double =
 
 // Последний элемент: текущая фаза; эпоха вырезается по последнему Repotting
 fun List<AnalyzedPhase>.priorInterval(config: DryingConfig, noise: Noise?): Duration? =
-    currentEpoch()
-        .takeIf { it.lastOrNull()?.needsPriorInterval() == true }
-        ?.let { epoch ->
-            noise?.minSignal(config.confidence)?.let { minSignal ->
-                epoch.dropLast(1)
-                    .filter { it.forecast is DryingForecast.Active }
-                    .map { it.decaySeries() }
-                    .pooledDecay()
-                    ?.let { decay -> optimalInterval(epoch.remainingWater(decay), decay.k, minSignal) }
-            }
+    currentEpoch().takeIf { it.lastOrNull()?.needsPriorInterval() == true }?.let { epoch ->
+        noise?.minSignal(config.confidence)?.let { minSignal ->
+            epoch.dropLast(1).filter { it.forecast is DryingForecast.Active }
+                .map { it.decaySeries() }.pooledDecay()?.let { decay ->
+                    optimalInterval(
+                        epoch.remainingWater(decay), decay.k, minSignal
+                    )
+                }
         }
+    }
 
 // ---------------------------------------------------------------------------
 // Распределение Стьюдента
@@ -737,11 +712,7 @@ private tailrec fun findUpperLimit(hi: Double, confidence: Double, nu: Int): Dou
     } else hi
 
 private tailrec fun bisect(
-    lo: Double,
-    hi: Double,
-    confidence: Double,
-    nu: Int,
-    stepsLeft: Int
+    lo: Double, hi: Double, confidence: Double, nu: Int, stepsLeft: Int
 ): Double = if (stepsLeft == TERMINAL_STEPS) {
     (lo + hi) / MIDPOINT_DIVISOR
 } else if (centralMass((lo + hi) / MIDPOINT_DIVISOR, nu) < confidence) {
@@ -751,13 +722,9 @@ private tailrec fun bisect(
 }
 
 fun moistureRangeAfterPruning(
-    wet: Double,
-    dryOld: Double,
-    removed: Double,
-    tare: Tare
-): MoistureReading.Range? =
-    moisturePercent(wet, dryOld, tare)?.let { lower ->
-        moisturePercent(wet, dryOld - removed.coerceAtLeast(0.0), tare)?.let { upper ->
-            MoistureReading.Range(lower, upper, tare)
-        }
+    wet: Double, dryOld: Double, removed: Double, tare: Tare
+): MoistureReading.Range? = moisturePercent(wet, dryOld, tare)?.let { lower ->
+    moisturePercent(wet, dryOld - removed.coerceAtLeast(0.0), tare)?.let { upper ->
+        MoistureReading.Range(lower, upper, tare)
     }
+}

@@ -1,0 +1,4 @@
+-- Optional "weigh me later" reminder stored on the watering itself: NULL = not requested.
+-- Whether a weighing is still pending is derived from the data (see selectPendingWeighings), not stored.
+ALTER TABLE watering_sessions ADD COLUMN weigh_after_minutes INTEGER
+    CHECK (weigh_after_minutes IS NULL OR weigh_after_minutes > 0);

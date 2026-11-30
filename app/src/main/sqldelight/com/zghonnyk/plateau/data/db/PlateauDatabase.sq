@@ -21,7 +21,9 @@ CREATE TABLE species (
     extra_days INTEGER,
     target_pot_type TEXT CHECK (target_pot_type IN ('classic', 'cachepot', 'self_watering', 'technical')),
     watering_method TEXT CHECK (watering_method IN ('root', 'drip', 'overhead', 'subsurface', 'auto')),
-    max_interval_days INTEGER CHECK (max_interval_days IS NULL OR max_interval_days > 0)
+    max_interval_days INTEGER CHECK (max_interval_days IS NULL OR max_interval_days > 0),
+    origin TEXT NOT NULL DEFAULT 'curated' CHECK (origin IN ('curated', 'user')),
+    source TEXT
 );
 
 CREATE UNIQUE INDEX ux_species_name ON species(name);
@@ -41,7 +43,6 @@ CREATE TABLE plants (
     name TEXT NOT NULL,
     species_id INTEGER REFERENCES species(id) ON DELETE SET NULL ON UPDATE CASCADE,
     room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL,
-    pot_id INTEGER REFERENCES pots(id) ON DELETE SET NULL,
     acquisition_date INTEGER NOT NULL,
     notes TEXT,
     archived_at INTEGER,
@@ -54,11 +55,9 @@ CREATE TABLE measurements (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     plant_id INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE ON UPDATE CASCADE,
     timestamp INTEGER NOT NULL,
-    weight_grams REAL NOT NULL,
+    weight_grams REAL NOT NULL CHECK (weight_grams > 0),
     excluded INTEGER NOT NULL DEFAULT 0 CHECK (excluded IN (0, 1))
 );
-
-CREATE INDEX idx_measurements_plant ON measurements(plant_id);
 
 CREATE UNIQUE INDEX ux_measurements_plant_ts ON measurements(plant_id, timestamp);
 
@@ -66,7 +65,8 @@ CREATE TABLE watering_sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     plant_id INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE ON UPDATE CASCADE,
     timestamp INTEGER NOT NULL,
-    water_volume_ml REAL
+    water_volume_ml REAL CHECK (water_volume_ml IS NULL OR water_volume_ml > 0),
+    weigh_after_minutes INTEGER CHECK (weigh_after_minutes IS NULL OR weigh_after_minutes > 0)
 );
 
 CREATE INDEX idx_watering_plant ON watering_sessions(plant_id);
@@ -75,20 +75,20 @@ CREATE TABLE repotting_events (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     plant_id   INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE,
     timestamp  INTEGER NOT NULL,
-    new_pot_id INTEGER NOT NULL REFERENCES pots(id),
+    pot_id     INTEGER NOT NULL REFERENCES pots(id),
     soil_id    INTEGER REFERENCES soil_types(id) ON DELETE SET NULL,
     reason     TEXT,
     UNIQUE (plant_id, timestamp)
 );
 
-CREATE INDEX idx_repotting_events_new_pot ON repotting_events(new_pot_id);
+CREATE INDEX idx_repotting_events_pot ON repotting_events(pot_id);
 
 CREATE TABLE mass_removal_events (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     plant_id      INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE,
     timestamp     INTEGER NOT NULL,
     removed_grams REAL CHECK (removed_grams IS NULL OR removed_grams > 0),
-    event_type    TEXT NOT NULL DEFAULT 'pruning',
+    event_type    TEXT NOT NULL DEFAULT 'pruning' CHECK (event_type IN ('pruning', 'harvest')),
     notes         TEXT,
     UNIQUE (plant_id, timestamp)
 );
@@ -103,17 +103,7 @@ CREATE TABLE plant_photos (
 
 CREATE INDEX idx_photos_plant ON plant_photos(plant_id);
 
-CREATE TABLE soil_addition_events (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    plant_id    INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE,
-    timestamp   INTEGER NOT NULL,
-    added_grams REAL CHECK (added_grams IS NULL OR added_grams > 0),
-    soil_id     INTEGER REFERENCES soil_types(id) ON DELETE SET NULL,
-    notes       TEXT,
-    UNIQUE (plant_id, timestamp)
-);
 
-CREATE INDEX idx_soil_addition_soil ON soil_addition_events(soil_id);
 insertPhoto:
 INSERT INTO plant_photos(plant_id, timestamp, file_path, caption)
 VALUES (?, ?, ?, ?);
@@ -125,8 +115,15 @@ selectAllPhotos:
 SELECT * FROM plant_photos ORDER BY timestamp ASC;
 
 selectLatestPhotoPerPlant:
-SELECT * FROM plant_photos
-WHERE id IN (SELECT MAX(id) FROM plant_photos GROUP BY plant_id);
+SELECT *
+FROM plant_photos p
+WHERE p.id = (
+    SELECT x.id
+    FROM plant_photos x
+    WHERE x.plant_id = p.plant_id
+    ORDER BY x.timestamp DESC, x.id DESC
+    LIMIT 1
+);
 
 deletePhoto:
 DELETE FROM plant_photos WHERE id = ?;
@@ -138,7 +135,7 @@ selectAllSpecies:
 SELECT * FROM species ORDER BY name ASC;
 
 insertSpecies:
-INSERT INTO species (name) VALUES (?);
+INSERT INTO species (name, origin) VALUES (?, ?);
 
 selectAllPlantsWithSpecies:
 SELECT
@@ -188,8 +185,8 @@ lastInsertRowId:
 SELECT last_insert_rowid();
 
 insertWatering:
-INSERT INTO watering_sessions (plant_id, timestamp, water_volume_ml)
-VALUES (?, ?, ?);
+INSERT INTO watering_sessions (plant_id, timestamp, water_volume_ml, weigh_after_minutes)
+VALUES (?, ?, ?, ?);
 
 selectAllWatering:
 SELECT * FROM watering_sessions
@@ -198,6 +195,19 @@ ORDER BY timestamp;
 selectWateringsForPlant:
 SELECT * FROM watering_sessions WHERE plant_id = ?;
 
+selectPendingWeighings:
+SELECT w.plant_id, w.timestamp AS watered_at, w.weigh_after_minutes,
+       w.timestamp + w.weigh_after_minutes * 60000 AS due_at
+FROM watering_sessions w
+JOIN plants p ON p.id = w.plant_id
+WHERE p.archived_at IS NULL
+  AND w.weigh_after_minutes IS NOT NULL
+  AND w.id = (SELECT w2.id FROM watering_sessions w2
+              WHERE w2.plant_id = w.plant_id
+              ORDER BY w2.timestamp DESC LIMIT 1)
+  AND NOT EXISTS (SELECT 1 FROM measurements m
+                  WHERE m.plant_id = w.plant_id AND m.excluded = 0 AND m.timestamp >= w.timestamp);
+
 selectAllPots:
 SELECT * FROM pots ORDER BY name;
 
@@ -205,13 +215,13 @@ insertPot:
 INSERT INTO pots(name, empty_mass_grams) VALUES (?, ?);
 
 selectAllRepottings:
-SELECT r.id, r.plant_id, r.timestamp, r.new_pot_id AS pot_id, p.name AS pot_name, p.empty_mass_grams
+SELECT r.id, r.plant_id, r.timestamp, r.pot_id, p.name AS pot_name, p.empty_mass_grams
 FROM repotting_events r
-JOIN pots p ON p.id = r.new_pot_id
+JOIN pots p ON p.id = r.pot_id
 ORDER BY r.timestamp;
 
 insertRepotting:
-INSERT INTO repotting_events(plant_id, timestamp, new_pot_id) VALUES (?, ?, ?);
+INSERT INTO repotting_events(plant_id, timestamp, pot_id) VALUES (?, ?, ?);
 
 deleteRepotting:
 DELETE FROM repotting_events WHERE id = ?;
@@ -224,15 +234,6 @@ INSERT INTO mass_removal_events(plant_id, timestamp, removed_grams) VALUES (?, ?
 
 deletePruning:
 DELETE FROM mass_removal_events WHERE id = ?;
-
-selectAllSoilAdditions:
-SELECT * FROM soil_addition_events ORDER BY timestamp;
-
-insertSoilAddition:
-INSERT INTO soil_addition_events(plant_id, timestamp, added_grams, soil_id, notes) VALUES (?, ?, ?, ?, ?);
-
-deleteSoilAddition:
-DELETE FROM soil_addition_events WHERE id = ?;
 
 insertRemoval:
 INSERT INTO mass_removal_events(plant_id, timestamp, removed_grams, event_type, notes)
@@ -258,9 +259,6 @@ SELECT plant_id, timestamp FROM watering_sessions;
 selectAllMassRemovalEvents:
 SELECT plant_id, timestamp FROM mass_removal_events;
 
-selectAllSoilAdditionEvents:
-SELECT plant_id, timestamp FROM soil_addition_events;
-
 selectAllRepottingEvents:
 SELECT plant_id, timestamp FROM repotting_events;
 
@@ -269,19 +267,19 @@ INSERT INTO pots(name, empty_mass_grams, material, diameter_cm, volume_ml, pot_t
 VALUES (?, ?, ?, ?, ?, ?);
 
 insertSpeciesFull:
-INSERT INTO species(name, family, common_name, soil_id, dry_down_pct, extra_days, target_pot_type, watering_method, max_interval_days)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO species(name, family, common_name, soil_id, dry_down_pct, extra_days, target_pot_type, watering_method, max_interval_days, origin, source)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 insertPlantFull:
-INSERT INTO plants(name, species_id, room_id, pot_id, notes, acquisition_date, archived_at, measurement_noise_grams)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO plants(name, species_id, room_id, notes, acquisition_date, archived_at, measurement_noise_grams)
+VALUES (?, ?, ?, ?, ?, ?, ?);
 
 insertMeasurementFull:
 INSERT INTO measurements(plant_id, timestamp, weight_grams, excluded)
 VALUES (?, ?, ?, ?);
 
 insertRepottingFull:
-INSERT INTO repotting_events(plant_id, timestamp, new_pot_id, soil_id, reason)
+INSERT INTO repotting_events(plant_id, timestamp, pot_id, soil_id, reason)
 VALUES (?, ?, ?, ?, ?);
 
 updateWatering:
@@ -423,7 +421,7 @@ LEFT JOIN repotting_events r ON r.id = (
     WHERE y.plant_id = p.id
     ORDER BY y.timestamp DESC LIMIT 1
 )
-LEFT JOIN pots po ON po.id = r.new_pot_id
+LEFT JOIN pots po ON po.id = r.pot_id
 ORDER BY p.id DESC;
 
 selectActivePhaseMeasurements:
@@ -442,4 +440,3 @@ WITH last_event AS (
   WHERE m.excluded = 0
     AND m.timestamp >= COALESCE(e.ts, 0)
   ORDER BY m.plant_id, m.timestamp;
-

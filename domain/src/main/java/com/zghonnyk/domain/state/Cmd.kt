@@ -77,8 +77,4 @@ sealed interface Cmd {
     data class SavePlantPhoto(val plantId: PlantId, val relativePath: String): Cmd
 }
 
-data class Next(val state: PlantState.Active, val cmd: Cmd) {
-    companion object {
-        fun just(state: PlantState.Active) = Next(state, Cmd.None)
-    }
-}
+data class Next(val state: PlantState.Active, val cmd: Cmd)

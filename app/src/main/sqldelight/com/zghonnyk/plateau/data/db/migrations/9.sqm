@@ -1,0 +1,98 @@
+-- 1. species: origin ('curated' | 'user') and optional free-text source.
+-- DEFAULT is required by SQLite for ADD COLUMN ... NOT NULL; every existing species is curated.
+ALTER TABLE species ADD COLUMN origin TEXT NOT NULL DEFAULT 'curated' CHECK (origin IN ('curated', 'user'));
+ALTER TABLE species ADD COLUMN source TEXT;
+
+-- 2. soil_addition_events is removed (export its rows first if it is not empty).
+DROP TABLE soil_addition_events;
+
+-- 3. repotting_events: new_pot_id -> pot_id.
+-- A plant that was never repotted keeps its pot as an initial event placed just before
+-- its earliest known date, so that selectActivePhaseMeasurements keeps all its measurements.
+CREATE TABLE repotting_events_new (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    plant_id   INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE,
+    timestamp  INTEGER NOT NULL,
+    pot_id     INTEGER NOT NULL REFERENCES pots(id),
+    soil_id    INTEGER REFERENCES soil_types(id) ON DELETE SET NULL,
+    reason     TEXT,
+    UNIQUE (plant_id, timestamp)
+);
+
+INSERT INTO repotting_events_new(id, plant_id, timestamp, pot_id, soil_id, reason)
+SELECT id, plant_id, timestamp, new_pot_id, soil_id, reason FROM repotting_events;
+
+INSERT INTO repotting_events_new(plant_id, timestamp, pot_id)
+SELECT p.id,
+       min(p.acquisition_date,
+           COALESCE((SELECT MIN(m.timestamp) FROM measurements m
+                     WHERE m.plant_id = p.id), p.acquisition_date)) - 1,
+       p.pot_id
+FROM plants p
+WHERE p.pot_id IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM repotting_events r WHERE r.plant_id = p.id);
+
+DROP TABLE repotting_events;
+ALTER TABLE repotting_events_new RENAME TO repotting_events;
+CREATE INDEX idx_repotting_events_pot ON repotting_events(pot_id);
+
+-- 4. mass_removal_events: event_type gets a CHECK.
+CREATE TABLE mass_removal_events_new (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    plant_id      INTEGER NOT NULL REFERENCES plants(id) ON DELETE CASCADE,
+    timestamp     INTEGER NOT NULL,
+    removed_grams REAL CHECK (removed_grams IS NULL OR removed_grams > 0),
+    event_type    TEXT NOT NULL DEFAULT 'pruning' CHECK (event_type IN ('pruning', 'harvest')),
+    notes         TEXT,
+    UNIQUE (plant_id, timestamp)
+);
+
+INSERT INTO mass_removal_events_new(id, plant_id, timestamp, removed_grams, event_type, notes)
+SELECT id, plant_id, timestamp, removed_grams, event_type, notes FROM mass_removal_events;
+
+DROP TABLE mass_removal_events;
+ALTER TABLE mass_removal_events_new RENAME TO mass_removal_events;
+
+-- 5. plants: pot_id is removed. plants is the parent of five ON DELETE CASCADE tables, and with
+-- foreign keys enabled DROP TABLE plants would silently wipe them. The children are copied out
+-- first (explicit column lists, SQLDelight loses the star in .sqm) and put back afterwards; with foreign keys disabled the restore inserts are no-ops.
+CREATE TABLE measurements_bak AS SELECT id, plant_id, timestamp, weight_grams, excluded FROM measurements;
+CREATE TABLE watering_sessions_bak AS SELECT id, plant_id, timestamp, water_volume_ml FROM watering_sessions;
+CREATE TABLE repotting_events_bak AS SELECT id, plant_id, timestamp, pot_id, soil_id, reason FROM repotting_events;
+CREATE TABLE mass_removal_events_bak AS SELECT id, plant_id, timestamp, removed_grams, event_type, notes FROM mass_removal_events;
+CREATE TABLE plant_photos_bak AS SELECT id, plant_id, timestamp, file_path, caption FROM plant_photos;
+
+CREATE TABLE plants_new (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    species_id INTEGER REFERENCES species(id) ON DELETE SET NULL ON UPDATE CASCADE,
+    room_id INTEGER REFERENCES rooms(id) ON DELETE SET NULL,
+    acquisition_date INTEGER NOT NULL,
+    notes TEXT,
+    archived_at INTEGER,
+    measurement_noise_grams REAL CHECK (measurement_noise_grams IS NULL OR measurement_noise_grams > 0)
+);
+
+INSERT INTO plants_new(id, name, species_id, room_id, acquisition_date, notes, archived_at, measurement_noise_grams)
+SELECT id, name, species_id, room_id, acquisition_date, notes, archived_at, measurement_noise_grams FROM plants;
+
+DROP TABLE plants;
+ALTER TABLE plants_new RENAME TO plants;
+CREATE INDEX idx_plants_species ON plants(species_id);
+
+INSERT OR IGNORE INTO measurements(id, plant_id, timestamp, weight_grams, excluded)
+SELECT id, plant_id, timestamp, weight_grams, excluded FROM measurements_bak;
+INSERT OR IGNORE INTO watering_sessions(id, plant_id, timestamp, water_volume_ml)
+SELECT id, plant_id, timestamp, water_volume_ml FROM watering_sessions_bak;
+INSERT OR IGNORE INTO repotting_events(id, plant_id, timestamp, pot_id, soil_id, reason)
+SELECT id, plant_id, timestamp, pot_id, soil_id, reason FROM repotting_events_bak;
+INSERT OR IGNORE INTO mass_removal_events(id, plant_id, timestamp, removed_grams, event_type, notes)
+SELECT id, plant_id, timestamp, removed_grams, event_type, notes FROM mass_removal_events_bak;
+INSERT OR IGNORE INTO plant_photos(id, plant_id, timestamp, file_path, caption)
+SELECT id, plant_id, timestamp, file_path, caption FROM plant_photos_bak;
+
+DROP TABLE measurements_bak;
+DROP TABLE watering_sessions_bak;
+DROP TABLE repotting_events_bak;
+DROP TABLE mass_removal_events_bak;
+DROP TABLE plant_photos_bak;
