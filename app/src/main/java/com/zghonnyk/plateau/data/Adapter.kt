@@ -8,6 +8,8 @@ import com.zghonnyk.domain.PlantId
 import com.zghonnyk.domain.PlantPeakWeight
 import com.zghonnyk.domain.SpeciesId
 import com.zghonnyk.domain.SpeciesMeasurementStats
+import com.zghonnyk.domain.state.PlantSort
+import com.zghonnyk.domain.state.SortDirection
 import com.zghonnyk.plateau.data.db.GetMonthlyMeasurementStats
 import com.zghonnyk.plateau.data.db.GetPlantsWithMinPeakWeight
 import com.zghonnyk.plateau.data.db.GetSpeciesMeasurementStats
@@ -62,3 +64,9 @@ fun GetMonthlyMeasurementStats.toDomain() = MonthlyStatItem(
     avgWeightGrams = avg_weight_grams,
     maxWeightRecorded = max_weight_recorded
 )
+
+fun PlantSort.toSqlKey(): String = when (this) {
+    is PlantSort.ByName -> if (direction == SortDirection.Asc) "name_asc" else "name_desc"
+    is PlantSort.ByLastWeighed -> if (direction == SortDirection.Asc) "weighed_asc" else "weighed_desc"
+    is PlantSort.ByWeightingInterval -> "default"
+}

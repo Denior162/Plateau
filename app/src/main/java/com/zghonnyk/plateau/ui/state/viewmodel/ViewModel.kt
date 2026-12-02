@@ -8,22 +8,30 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zghonnyk.domain.DryingConfig
 import com.zghonnyk.domain.PlantId
 import com.zghonnyk.domain.state.Cmd
+import com.zghonnyk.domain.state.DEFAULT_SORT
 import com.zghonnyk.domain.state.PendingDelete
 import com.zghonnyk.domain.state.PlantIntent
 import com.zghonnyk.domain.state.PlantState
 import com.zghonnyk.domain.state.applyPlants
+import com.zghonnyk.domain.state.currentSort
 import com.zghonnyk.domain.state.update
 import com.zghonnyk.domain.state.updateDeletions
 import com.zghonnyk.plateau.PlateauApplication
 import com.zghonnyk.plateau.feature.main.ui.components.toUi
 import com.zghonnyk.plateau.feature.main.ui.extentions.toClipboardText
 import com.zghonnyk.plateau.feature.main.ui.state.PlantUi
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -31,6 +39,7 @@ import java.time.Instant.now
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class PlantsViewModel(
     private val effects: PlantEffects,
     initialNow: Instant,
@@ -85,15 +94,22 @@ class PlantsViewModel(
             dispatch = ::handleIntent,
             emitEffect = { _uiEffects.trySend(it) }
         )
+
+        val plantsFlow = _uiState
+            .map { (it as? PlantState.Active)?.currentSort ?: DEFAULT_SORT }
+            .distinctUntilChanged()
+            .flatMapLatest { sort -> effects.observePlants(sort) }
+            .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
         viewModelScope.launch {
-            effects.observePlants().collect { facts ->
+            plantsFlow.collect { facts ->
                 _uiState.update { current -> applyPlants(current, facts) }
             }
         }
         viewModelScope.launch {
             val config = DryingConfig()
             val zoneId = ZoneId.systemDefault()
-            combine(effects.observePlants(), _now) { facts, now ->
+            combine(plantsFlow, _now) { facts, now ->
                 facts.associate { it.id to it.toUi(now, config.epsilon, zoneId, config) }
             }.collect { _uiPlants.value = it }
         }

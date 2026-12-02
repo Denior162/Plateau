@@ -24,8 +24,10 @@ import com.zghonnyk.domain.state.PlantIntent.Details.DeleteMeasurement
 import com.zghonnyk.domain.state.PlantIntent.Details.DeleteWatering
 import com.zghonnyk.domain.state.PlantIntent.Details.StartEditingMeasurement
 import com.zghonnyk.domain.state.PlantIntent.Details.StartEditingWatering
+import com.zghonnyk.domain.state.PlantSort
 import com.zghonnyk.domain.state.PlantState
 import com.zghonnyk.domain.state.canGoBack
+import com.zghonnyk.domain.state.currentSort
 import com.zghonnyk.plateau.feature.main.ui.extentions.toUiModel
 import com.zghonnyk.plateau.feature.main.ui.screen.AddPlantScreen
 import com.zghonnyk.plateau.feature.main.ui.screen.HistoryMeasScreen
@@ -106,6 +108,7 @@ private fun ActiveHost(
                 editing = state as? PlantState.EditingName,
                 pendingDeletes = pendingDeletes,
                 onIntent = onIntent,
+                sort = state.currentSort,
             )
 
             is PlantState.Creating -> AddPlantScreen(
@@ -173,6 +176,7 @@ private fun ActiveHost(
 @Composable
 private fun OverviewHost(
     plants: List<PlantUi>,
+    sort: PlantSort,
     editing: PlantState.EditingName?,
     pendingDeletes: List<PendingDelete>,
     onIntent: (PlantIntent) -> Unit,
@@ -192,6 +196,8 @@ private fun OverviewHost(
     pendingDeletes = pendingDeletes,
     onUndoDelete = { id -> onIntent(PlantIntent.Overview.Deletion.Undo(id)) },
     onAddPhoto = { id, uri -> onIntent(PlantIntent.Overview.AddPhoto(id, uri.toPhotoSource())) },
+    sort = sort,
+    onChangeSort = { sort -> onIntent(PlantIntent.Overview.ChangeSort(sort)) },
 )
 
 private fun PlantState.Active.screen(): PlantState.Screen = when (this) {

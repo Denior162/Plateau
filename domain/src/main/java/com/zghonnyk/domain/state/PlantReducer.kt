@@ -25,6 +25,14 @@ import com.zghonnyk.domain.state.PlantState as S
 
 const val DELETE_DELAY_MS = 10_000L
 
+val S.Active.currentSort: PlantSort
+    get() = when (this) {
+        is S.Overview -> sort
+        else -> parent?.currentSort ?: DEFAULT_SORT
+    }
+
+val DEFAULT_SORT: PlantSort = PlantSort.ByLastWeighed(SortDirection.Desc)
+
 private fun just(state: S.Active): Next = Next(state, Cmd.None)
 
 private infix fun S.Active.emit(cmd: Cmd): Next = Next(this, cmd)
@@ -106,8 +114,13 @@ private fun updateOverview(state: S.Active, i: I.Overview): Next = on<S.Overview
             parent = s, form = AddPlantForm.empty(), speciesList = emptyList()
         ) emit Cmd.LoadCreatingSpecies
 
-        is I.Overview.SelectPlant -> just(s.plants.indexOfFirstOrNull { it.id == i.plantId }
-            ?.let { Plant(VectorZipper(it, s.plants)) } ?: s)
+        is I.Overview.SelectPlant -> just(
+            s.plants.indexOfFirstOrNull { it.id == i.plantId }
+                ?.let { Plant(VectorZipper(it, s.plants), sort = s.sort) }
+                ?: s
+        )
+
+        is I.Overview.ChangeSort -> just(s.copy(sort = i.sort))
 
         is I.Overview.StartEditingPlantName -> s.plants.find { it.id == i.plantId }?.let { plant ->
             S.EditingName(
@@ -493,20 +506,23 @@ private fun onLoaded(state: S.Active, m: I.Loaded): Next = when (m) {
 }
 
 fun applyPlants(current: S, plants: List<PlantFacts>): S = when (current) {
-    S.DBUninitialized -> S.Overview(plants)
+    S.DBUninitialized -> S.Overview(plants, sort = DEFAULT_SORT)
     is S.Active -> current.withPlants(plants)
 }
 
 private fun S.Active.withPlants(plants: List<PlantFacts>): S.Active {
     if (plants.isEmpty()) {
-        return if (this is S.Creating) copy(parent = S.Overview(emptyList()))
-        else S.Overview(emptyList())
+        val emptyOverview = S.Overview(emptyList(), sort = currentSort)
+        return if (this is S.Creating) copy(parent = emptyOverview) else emptyOverview
     }
     return when (this) {
         is S.Overview -> copy(plants = plants)
 
-        is S.EditingName -> if (plants.none { it.id == plantId }) S.Overview(plants)
-        else copy(parent = parent.copy(plants = plants))
+        is S.EditingName -> if (plants.none { it.id == plantId }) {
+            S.Overview(plants, sort = parent.sort)
+        } else {
+            copy(parent = parent.copy(plants = plants))
+        }
 
         is S.Creating -> copy(parent = parent.copy(plants = plants))
         is S.Species -> copy(parent = parent.copy(plants = plants))
@@ -534,11 +550,13 @@ private fun S.Active.withPlants(plants: List<PlantFacts>): S.Active {
 
 private fun Plant.refocused(plants: List<PlantFacts>): Plant =
     Plant(
-        VectorZipper(
+        zipper = VectorZipper(
             plants.indexOfFirstOrNull { it.id == focus.id }
                 ?: zipper.index.coerceAtMost(plants.lastIndex),
             plants,
-        ))
+        ),
+        sort = sort,
+    )
 
 private inline fun Plant.rebased(
     plants: List<PlantFacts>,

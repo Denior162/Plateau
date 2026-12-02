@@ -401,6 +401,7 @@ SELECT
     p.species_id,
     s.name AS species_name,
     lm.timestamp AS last_weighed_at,
+    (SELECT MAX(w.timestamp) FROM watering_sessions w WHERE w.plant_id = p.id) AS last_watered_at,
     CAST(EXISTS (SELECT 1 FROM watering_sessions w WHERE w.plant_id = p.id) AS INTEGER) AS has_watering,
     ph.file_path AS photo_path,
     po.empty_mass_grams AS tare_grams
@@ -422,7 +423,14 @@ LEFT JOIN repotting_events r ON r.id = (
     ORDER BY y.timestamp DESC LIMIT 1
 )
 LEFT JOIN pots po ON po.id = r.pot_id
-ORDER BY p.id DESC;
+ORDER BY
+    CASE WHEN :sortKey = 'name_asc'     THEN lower(p.name) END ASC,
+    CASE WHEN :sortKey = 'name_desc'    THEN lower(p.name) END DESC,
+    CASE WHEN :sortKey = 'weighed_asc'  THEN COALESCE(lm.timestamp, 0) END ASC,
+    CASE WHEN :sortKey = 'weighed_desc' THEN COALESCE(lm.timestamp, 0) END DESC,
+    CASE WHEN :sortKey = 'watered_asc'  THEN COALESCE(last_watered_at, 0) END ASC,
+    CASE WHEN :sortKey = 'watered_desc' THEN COALESCE(last_watered_at, 0) END DESC,
+    p.id DESC;
 
 selectActivePhaseMeasurements:
 WITH last_event AS (

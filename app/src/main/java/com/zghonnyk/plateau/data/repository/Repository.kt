@@ -27,8 +27,11 @@ data class ImportSummary(
 fun fetchAllMeasurements(db: PlateauDatabase) =
     db.plateauDatabaseQueries.selectAllMeasurements().executeAsList()
 
-fun observePlantOverview(db: PlateauDatabase) =
-    db.plateauDatabaseQueries.selectPlantOverview().asFlow().mapToList(Dispatchers.IO)
+fun observePlantOverview(db: PlateauDatabase, sortKey: String) =
+    db.plateauDatabaseQueries
+        .selectPlantOverview(sortKey)
+        .asFlow()
+        .mapToList(Dispatchers.IO)
 
 fun observeActivePhaseMeasurements(db: PlateauDatabase) =
     db.plateauDatabaseQueries.selectActivePhaseMeasurements().asFlow().mapToList(Dispatchers.IO)

@@ -21,6 +21,8 @@ import com.zghonnyk.domain.state.PlantIntent
 import com.zghonnyk.domain.state.PlantIntent.Creating.AddPhotoCopied
 import com.zghonnyk.domain.state.PlantIntent.Loaded.CreatingSpecies
 import com.zghonnyk.domain.state.PlantIntent.Loaded.EditingSpecies
+import com.zghonnyk.domain.state.PlantSort
+import com.zghonnyk.domain.state.SortDirection
 import com.zghonnyk.domain.timeline
 import com.zghonnyk.plateau.data.db.PlateauDatabase
 import com.zghonnyk.plateau.data.repository.PotChoice.New
@@ -38,6 +40,7 @@ import com.zghonnyk.plateau.data.repository.removePlant
 import com.zghonnyk.plateau.data.repository.updateMeasurement
 import com.zghonnyk.plateau.data.repository.updatePlant
 import com.zghonnyk.plateau.data.repository.updateWatering
+import com.zghonnyk.plateau.data.toSqlKey
 import com.zghonnyk.plateau.di.PlantDeps
 import com.zghonnyk.plateau.domain.importBackup
 import com.zghonnyk.plateau.domain.parseBackup
@@ -68,8 +71,7 @@ interface PlantEffects {
         emitEffect: (PlantsViewModel.PlantEffect) -> Unit,
     )
 
-    fun observePlants(): Flow<List<PlantFacts>>
-
+    fun observePlants(sort: PlantSort): Flow<List<PlantFacts>>
     fun exportCsv(cmd: Cmd.ExportCsv)
     fun importCsv(cmd: Cmd.ImportCsv)
     fun savePruning(cmd: Cmd.SavePruning)
@@ -126,14 +128,14 @@ class PlantEffectsImpl(
             ActiveDryingPhase(measurements).analyzeDrying(dryingConfig, noise)
         }
 
-    override fun observePlants(): Flow<List<PlantFacts>> =
+    override fun observePlants(sort: PlantSort): Flow<List<PlantFacts>> =
         combine(
-            observePlantOverview(database),
+            observePlantOverview(database, sort.toSqlKey()),
             observeActivePhaseMeasurements(database),
         ) { overview, activeRows ->
             val activeByPlant = activeRows.groupBy { it.plant_id }
 
-            overview.map { row ->
+            val facts = overview.map { row ->
                 val plantId = PlantId(row.id)
 
                 val measurements = activeByPlant[row.id].orEmpty().map {
@@ -171,14 +173,24 @@ class PlantEffectsImpl(
                     timeline = timeline(emptyList(), emptyList()),
                     plantPhoto = row.photo_path,
                 )
-            }.sortedWith(
-                compareBy<PlantFacts> { it.activeMeasurements.isNotEmpty() }
-                    .thenBy(nullsLast()) { it.readyAt }
-                    .thenBy {
-                        (it.dryingForecast as? DryingForecast.Active)?.daysUntilPlateau
-                            ?: Int.MAX_VALUE
+            }
+
+            when (sort) {
+                is PlantSort.ByWeightingInterval -> {
+                    val comparator = compareBy<PlantFacts> { it.activeMeasurements.isNotEmpty() }
+                        .thenBy(nullsLast()) { it.readyAt }
+                        .thenBy {
+                            (it.dryingForecast as? DryingForecast.Active)?.daysUntilPlateau
+                                ?: Int.MAX_VALUE
+                        }
+                    if (sort.direction == SortDirection.Asc) {
+                        facts.sortedWith(comparator)
+                    } else {
+                        facts.sortedWith(comparator.reversed())
                     }
-            )
+                }
+                else -> facts
+            }
         }.flowOn(Dispatchers.Default)
 
     override fun exportCsv(cmd: Cmd.ExportCsv) {

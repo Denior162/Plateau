@@ -89,6 +89,10 @@
     <string name="cd_edit_plant">Редагувати рослину</string>
     <string name="cd_delete_plant">Видалити рослину</string>
     <string name="undo_delete">Скасувати</string>
+    <string name="sort_by_interval">За інтервалом</string>
+    <string name="sort_by_name">За назвою</string>
+    <string name="sort_by_last_weighed">За зважуванням</string>
+    <string name="sort_by_last_watered">За поливом</string>
 
     <!-- SpeciesScreen -->
     <string name="species_screen_title">Види рослин</string>

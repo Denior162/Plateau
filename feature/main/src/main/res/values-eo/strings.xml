@@ -87,6 +87,10 @@
     <string name="cd_edit_plant">Redakti planton</string>
     <string name="cd_delete_plant">Forigi planton</string>
     <string name="undo_delete">Malfari</string>
+    <string name="sort_by_interval">Laŭ intervalo</string>
+    <string name="sort_by_name">Laŭ nomo</string>
+    <string name="sort_by_last_weighed">Laŭ pesado</string>
+    <string name="sort_by_last_watered">Laŭ akvumado</string>
 
     <!-- SpeciesScreen -->
     <string name="species_screen_title">Specioj de plantoj</string>

@@ -4,13 +4,16 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,6 +41,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -78,7 +82,9 @@ import coil.compose.AsyncImage
 import com.zghonnyk.domain.PlantId
 import com.zghonnyk.domain.state.DELETE_DELAY_MS
 import com.zghonnyk.domain.state.PendingDelete
+import com.zghonnyk.domain.state.PlantSort
 import com.zghonnyk.domain.state.PlantState
+import com.zghonnyk.domain.state.SortDirection
 import com.zghonnyk.plateau.feature.main.R
 import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.L3
 import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.L4
@@ -102,6 +108,8 @@ private const val CSV_FILE_NAME = "plateau.csv"
 @Composable
 fun PotsScreen(
     plants: List<PlantUi>,
+    sort: PlantSort,
+    onChangeSort: (PlantSort) -> Unit,
     editingPlant: PlantState.EditingName?,
     onSelect: (PlantId) -> Unit,
     onEdit: (PlantId) -> Unit,
@@ -138,6 +146,8 @@ fun PotsScreen(
                 plants = plants,
                 onSelectPlant = onSelect,
                 modifier = Modifier,
+                sort = sort,
+                onChangeSort = onChangeSort,
             )
         },
         floatingActionButton = {
@@ -219,6 +229,82 @@ private val CSV_MIME_TYPES = arrayOf(
 private fun CsvMenuPreview() = CsvMenu(onExport = {}, onImport = {})
 
 
+@StringRes
+private fun PlantSort.labelRes(): Int = when (this) {
+    is PlantSort.ByWeightingInterval -> R.string.sort_by_interval
+    is PlantSort.ByName -> R.string.sort_by_name
+    is PlantSort.ByLastWeighed -> R.string.sort_by_last_weighed
+}
+
+@Composable
+private fun PlantSort.label(): String = stringResource(labelRes())
+
+private fun SortDirection.toggle(): SortDirection =
+    if (this == SortDirection.Asc) SortDirection.Desc else SortDirection.Asc
+
+private fun SortDirection.arrow(): String =
+    if (this == SortDirection.Asc) "↑" else "↓"
+
+@Composable
+fun SortChip(
+    sort: PlantSort,
+    onChangeSort: (PlantSort) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        FilterChip(
+            selected = true,
+            onClick = { expanded = true },
+            label = { Text("${sort.label()} ${sort.direction.arrow()}") },
+        )
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            val options = listOf(
+                PlantSort.ByWeightingInterval(
+                    if (sort is PlantSort.ByWeightingInterval) sort.direction else SortDirection.Asc
+                ),
+                PlantSort.ByName(
+                    if (sort is PlantSort.ByName) sort.direction else SortDirection.Asc
+                ),
+                PlantSort.ByLastWeighed(
+                    if (sort is PlantSort.ByLastWeighed) sort.direction else SortDirection.Desc
+                )
+            )
+
+            options.forEach { option ->
+                val isSelected = option::class == sort::class
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (isSelected) "${option.label()} ${option.direction.arrow()}"
+                            else option.label()
+                        )
+                    },
+                    trailingIcon = if (isSelected) {
+                        { Icon(painterResource(R.drawable.check), contentDescription = null) }
+                    } else null,
+                    onClick = {
+                        val nextSort: PlantSort = when {
+                            !isSelected -> option
+                            sort is PlantSort.ByWeightingInterval -> sort.copy(direction = sort.direction.toggle())
+                            sort is PlantSort.ByName -> sort.copy(direction = sort.direction.toggle())
+                            sort is PlantSort.ByLastWeighed -> sort.copy(direction = sort.direction.toggle())
+                            else -> option
+                        }
+                        expanded = false
+                        onChangeSort(nextSort)
+                    },
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun PlantsSearchTopBar(
     searchBarState: SearchBarState,
@@ -228,6 +314,8 @@ fun PlantsSearchTopBar(
     plants: List<PlantUi>,
     onSelectPlant: (PlantId) -> Unit,
     modifier: Modifier,
+    sort: PlantSort,
+    onChangeSort: (PlantSort) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val collapse: () -> Unit = { scope.launch { searchBarState.animateToCollapsed() } }
@@ -235,14 +323,28 @@ fun PlantsSearchTopBar(
         PlantSearchInputField(searchBarState, textFieldState, collapse, onExport, onImport)
     }
 
-    SearchBar(
-        state = searchBarState,
-        inputField = inputField,
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = spacing.large, vertical = spacing.small),
-    )
+    ) {
+        SearchBar(
+            state = searchBarState,
+            inputField = inputField,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.large, vertical = spacing.small),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.large),
+            horizontalArrangement = Arrangement.spacedBy(spacing.small),
+        ) {
+            SortChip(sort = sort, onChangeSort = onChangeSort)
+            // Сюда рядом добавим чип фильтрации
+        }
+    }
     ExpandedFullScreenSearchBar(state = searchBarState, inputField = inputField) {
         PlantSearchResults(
             plants = filterPlants(plants, textFieldState.text),
