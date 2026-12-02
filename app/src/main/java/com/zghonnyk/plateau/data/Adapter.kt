@@ -20,8 +20,18 @@ import java.time.Instant
 
 fun Species.toDomain() = com.zghonnyk.domain.Species(
     id = SpeciesId(id),
-    latinName = name,
-    category = null
+    name = name,
+    family = family,
+    commonName = common_name,
+    soilId = soil_id,
+    soilName = null,
+    dryDownPct = dry_down_pct,
+    extraDays = extra_days?.toInt(),
+    targetPotType = target_pot_type,
+    wateringMethod = watering_method,
+    maxIntervalDays = max_interval_days?.toInt(),
+    origin = origin,
+    source = source,
 )
 
 fun Measurements.toDomain() = Measurement(
@@ -58,11 +68,11 @@ fun GetPlantsWithMinPeakWeight.toDomain() = PlantPeakWeight(
     totalMeasurements = total_measurements
 )
 
-fun GetMonthlyMeasurementStats.toDomain() = MonthlyStatItem(
+fun GetMonthlyMeasurementStats.toDomain(): MonthlyStatItem = MonthlyStatItem(
     monthYear = month_year,
     totalMeasurements = total_measurements,
-    avgWeightGrams = avg_weight_grams,
-    maxWeightRecorded = max_weight_recorded
+    avgWeightGrams = avg_weight_grams ?: 0.0,
+    maxWeightGrams = max_weight_recorded,
 )
 
 fun PlantSort.toSqlKey(): String = when (this) {

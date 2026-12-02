@@ -10,3 +10,10 @@ sealed interface PlantSort {
     data class ByWeightingInterval(override val direction: SortDirection = SortDirection.Asc) : PlantSort
 
 }
+
+enum class SpeciesSort(val sqlKey: String) {
+    NAME_ASC("name_asc"),
+    NAME_DESC("name_desc"),
+    INTERVAL_ASC("interval_asc"),
+    INTERVAL_DESC("interval_desc"),
+}

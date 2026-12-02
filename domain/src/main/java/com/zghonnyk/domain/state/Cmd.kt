@@ -3,6 +3,8 @@ package com.zghonnyk.domain.state
 import com.zghonnyk.domain.MeasurementId
 import com.zghonnyk.domain.PhotoSource
 import com.zghonnyk.domain.PlantId
+import com.zghonnyk.domain.SpeciesFilter
+import com.zghonnyk.domain.SpeciesId
 import com.zghonnyk.domain.WateringEventId
 import java.time.YearMonth
 
@@ -54,6 +56,13 @@ sealed interface Cmd {
     data object LoadEditingSpecies : Cmd
     data object LoadCreatingSpecies : Cmd
 
+    data object LoadSpecies : Cmd
+
+    data class LoadFilteredSpecies(
+        val sort: SpeciesSort,
+        val filter: SpeciesFilter,
+        val query: String,
+    ) : Cmd
     data class UpdateMeasurement(
         val measurementId: MeasurementId,
         val weightGrams: Double,
@@ -67,6 +76,8 @@ sealed interface Cmd {
         val newTimestampMs: Long,
         val volumeMl: Double?,
     ) : Cmd
+
+    data object LoadFilterSpecies : Cmd
     data class DeleteMeasurement(val id: MeasurementId) : Cmd
     data class DeleteWatering(val id: WateringEventId) : Cmd
     data class CopyMonth(val plantId: PlantId, val month: YearMonth) : Cmd
@@ -75,6 +86,44 @@ sealed interface Cmd {
     data class DeletePlant(val plantId: PlantId) : Cmd
     data class CopyPlantPhoto(val plantId: PlantId, val uri: PhotoSource): Cmd
     data class SavePlantPhoto(val plantId: PlantId, val relativePath: String): Cmd
+
+    data class InsertSpecies(
+        val name: String,
+        val family: String?,
+        val commonName: String?,
+        val targetPotType: String?,
+        val wateringMethod: String?,
+        val maxIntervalDays: Long?,
+        val origin: String,
+        val source: String?,
+        val sort: SpeciesSort,
+        val filter: SpeciesFilter,
+        val query: String,
+    ) : Cmd
+
+    data class UpdateSpecies(
+        val id: SpeciesId,
+        val name: String,
+        val family: String?,
+        val commonName: String?,
+        val targetPotType: String?,
+        val wateringMethod: String?,
+        val maxIntervalDays: Long?,
+        val origin: String,
+        val source: String?,
+        val sort: SpeciesSort,
+        val filter: SpeciesFilter,
+        val query: String,
+    ) : Cmd
+
+    data class DeleteSpecies(
+        val id: SpeciesId,
+        val sort: SpeciesSort,
+        val filter: SpeciesFilter,
+        val query: String,
+    ) : Cmd
+
+    data object LoadStats : Cmd
 }
 
 data class Next(val state: PlantState.Active, val cmd: Cmd)

@@ -1,10 +1,15 @@
 package com.zghonnyk.domain.state
 
 import com.zghonnyk.domain.AddPlantForm
+import com.zghonnyk.domain.CareStatistics
+import com.zghonnyk.domain.FilterDateField
 import com.zghonnyk.domain.Measurement
 import com.zghonnyk.domain.MeasurementId
 import com.zghonnyk.domain.PlantFacts
+import com.zghonnyk.domain.PlantFilter
 import com.zghonnyk.domain.PlantId
+import com.zghonnyk.domain.SpeciesFilter
+import com.zghonnyk.domain.SpeciesId
 import com.zghonnyk.domain.Watering
 import com.zghonnyk.domain.WateringEventId
 import com.zghonnyk.vector_zipper.VectorZipper
@@ -27,6 +32,9 @@ sealed interface PlantState {
     data class Overview(
         val plants: List<PlantFacts>,
         val sort: PlantSort,
+        val filter: PlantFilter = PlantFilter.EMPTY,
+        val searchQuery: String = "",
+        val matchedIds: Set<PlantId> = emptySet(),
         ) : Screen {
         override val parent: Nothing? get() = null
     }
@@ -40,6 +48,12 @@ sealed interface PlantState {
         val speciesList: List<DomainSpecies>,
     ) : Modal
 
+    data class FilteringPlants(
+        override val parent: Overview,
+        val draft: PlantFilter,
+        val speciesList: List<DomainSpecies>,
+        val activeDatePicker: FilterDateField?,
+    ) : Modal
 
     data class Creating(
         override val parent: Overview,
@@ -51,6 +65,15 @@ sealed interface PlantState {
     data class Species(
         override val parent: Overview,
         val species: List<DomainSpecies>,
+        val sort: SpeciesSort,
+        val filter: SpeciesFilter,
+        val searchQuery: String,
+        val matchedIds: Set<SpeciesId>,
+    ) : Screen
+
+    data class Stats(
+        override val parent: Overview,
+        val statistics: CareStatistics?,
     ) : Screen
 
     sealed interface Details : Screen {
@@ -77,6 +100,36 @@ sealed interface PlantState {
             val elements: List<Watering>,
         ) : Details
     }
+
+    data class FilteringSpecies(
+        override val parent: Species,
+        val draft: SpeciesFilter,
+    ) : Modal
+
+    data class CreatingSpecies(
+        override val parent: Species,
+        val nameInput: String,
+        val familyInput: String,
+        val commonNameInput: String,
+        val targetPotTypeInput: String?,
+        val wateringMethodInput: String?,
+        val maxIntervalDaysInput: String,
+        val originInput: String,
+        val sourceInput: String,
+    ) : Modal
+
+    data class EditingSpecies(
+        override val parent: Species,
+        val speciesId: SpeciesId,
+        val nameInput: String,
+        val familyInput: String,
+        val commonNameInput: String,
+        val targetPotTypeInput: String?,
+        val wateringMethodInput: String?,
+        val maxIntervalDaysInput: String,
+        val originInput: String,
+        val sourceInput: String,
+    ) : Modal
 
     sealed interface PlantModal : Modal {
         override val parent: Details.Plant

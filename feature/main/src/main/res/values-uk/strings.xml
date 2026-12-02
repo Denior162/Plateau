@@ -93,11 +93,21 @@
     <string name="sort_by_name">За назвою</string>
     <string name="sort_by_last_weighed">За зважуванням</string>
     <string name="sort_by_last_watered">За поливом</string>
-
+    <string name="filter_chip_label">Фільтр</string>
+    <string name="filter_dialog_title">Фільтрація рослин</string>
+    <string name="filter_only_with_photo">Тільки з фото</string>
+    <string name="filter_acquired_date_title">Дата придбання</string>
+    <string name="filter_date_from">Від</string>
+    <string name="filter_date_to">До</string>
+    <string name="filter_date_any">будь-яка</string>
+    <string name="filter_species_title">Вид рослини</string>
+    <string name="filter_apply_button">Накласти фільтр</string>
+    <string name="filter_clear_button">Зняти фільтр</string>
     <!-- SpeciesScreen -->
     <string name="species_screen_title">Види рослин</string>
     <string name="species_id_format">ID: %1$s</string>
-
+    <string name="error_failed_to_delete_species">Не вдалося видалити вид</string>
+    <string name="error_failed_to_save_species">Не вдалося зберегти вид</string>
     <!-- ViewModel -->
     <string name="error_cannot_open_file">Не вдалося відкрити файл</string>
     <string name="export_ready">Експорт готовий</string>

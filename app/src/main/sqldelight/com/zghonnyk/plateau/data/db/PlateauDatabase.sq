@@ -270,6 +270,22 @@ insertSpeciesFull:
 INSERT INTO species(name, family, common_name, soil_id, dry_down_pct, extra_days, target_pot_type, watering_method, max_interval_days, origin, source)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
+updateSpecies:
+UPDATE species
+SET name = ?,
+    family = ?,
+    common_name = ?,
+    target_pot_type = ?,
+    watering_method = ?,
+    max_interval_days = ?,
+    origin = ?,
+    source = ?
+WHERE id = ?;
+
+deleteSpeciesById:
+DELETE FROM species
+WHERE id = ?;
+
 insertPlantFull:
 INSERT INTO plants(name, species_id, room_id, notes, acquisition_date, archived_at, measurement_noise_grams)
 VALUES (?, ?, ?, ?, ?, ?, ?);
@@ -423,6 +439,10 @@ LEFT JOIN repotting_events r ON r.id = (
     ORDER BY y.timestamp DESC LIMIT 1
 )
 LEFT JOIN pots po ON po.id = r.pot_id
+WHERE (:filterBySpecies = 0 OR p.species_id IN :speciesIds)
+  AND (:onlyWithPhoto = 0 OR ph.file_path IS NOT NULL)
+  AND (:acquiredFromMs IS NULL OR p.acquisition_date >= :acquiredFromMs)
+  AND (:acquiredToMs IS NULL OR p.acquisition_date <= :acquiredToMs)
 ORDER BY
     CASE WHEN :sortKey = 'name_asc'     THEN lower(p.name) END ASC,
     CASE WHEN :sortKey = 'name_desc'    THEN lower(p.name) END DESC,
@@ -431,6 +451,64 @@ ORDER BY
     CASE WHEN :sortKey = 'watered_asc'  THEN COALESCE(last_watered_at, 0) END ASC,
     CASE WHEN :sortKey = 'watered_desc' THEN COALESCE(last_watered_at, 0) END DESC,
     p.id DESC;
+
+searchPlants:
+SELECT
+    p.id,
+    CASE
+        WHEN lower(p.name) = lower(:q) THEN 4
+        WHEN lower(p.name) LIKE lower(:q) || '%' THEN 3
+        WHEN lower(p.name) LIKE '%' || lower(:q) || '%' THEN 2
+        WHEN lower(COALESCE(s.name, '')) LIKE '%' || lower(:q) || '%' THEN 1
+        ELSE 0
+    END AS relevance
+FROM plants p
+LEFT JOIN species s ON s.id = p.species_id
+WHERE :q != ''
+  AND (
+      lower(p.name) LIKE '%' || lower(:q) || '%'
+      OR lower(COALESCE(s.name, '')) LIKE '%' || lower(:q) || '%'
+      OR lower(COALESCE(p.notes, '')) LIKE '%' || lower(:q) || '%'
+  )
+ORDER BY relevance DESC, lower(p.name) ASC;
+
+
+selectSpeciesFiltered:
+SELECT
+    s.id,
+    s.name,
+    s.family,
+    s.common_name,
+    s.soil_id,
+    st.name AS soil_name,
+    s.dry_down_pct,
+    s.extra_days,
+    s.target_pot_type,
+    s.watering_method,
+    s.max_interval_days,
+    s.origin,
+    s.source
+FROM species s
+LEFT JOIN soil_types st ON st.id = s.soil_id
+WHERE (:filterByPotType = 0 OR s.target_pot_type IN :potTypes)
+  AND (:filterByWatering = 0 OR s.watering_method IN :wateringMethods)
+  AND (:minIntervalDays IS NULL OR s.max_interval_days >= :minIntervalDays)
+  AND (:maxIntervalDays IS NULL OR s.max_interval_days <= :maxIntervalDays)
+ORDER BY
+    CASE WHEN :sortBy = 'NAME_ASC' THEN lower(s.name) END ASC,
+    CASE WHEN :sortBy = 'NAME_DESC' THEN lower(s.name) END DESC,
+    CASE WHEN :sortBy = 'INTERVAL_ASC' THEN coalesce(s.max_interval_days, 9999) END ASC,
+    CASE WHEN :sortBy = 'INTERVAL_DESC' THEN coalesce(s.max_interval_days, -1) END DESC,
+    CASE WHEN :sortBy = 'DRY_DOWN_DESC' THEN coalesce(s.dry_down_pct, -1.0) END DESC,
+    lower(s.name) ASC;
+
+searchSpeciesIds:
+SELECT id
+FROM species
+WHERE lower(name) LIKE '%' || lower(:query) || '%'
+   OR lower(coalesce(common_name, '')) LIKE '%' || lower(:query) || '%'
+   OR lower(coalesce(family, '')) LIKE '%' || lower(:query) || '%';
+
 
 selectActivePhaseMeasurements:
 WITH last_event AS (
@@ -448,3 +526,12 @@ WITH last_event AS (
   WHERE m.excluded = 0
     AND m.timestamp >= COALESCE(e.ts, 0)
   ORDER BY m.plant_id, m.timestamp;
+
+getWateringAndWeightOverview:
+SELECT
+    (SELECT COUNT(*) FROM plants WHERE archived_at IS NULL) AS active_plants,
+    (SELECT COUNT(*) FROM watering_sessions) AS total_waterings,
+    COALESCE((SELECT SUM(water_volume_ml) FROM watering_sessions), 0.0) AS total_water_ml,
+    (SELECT MIN(weight_grams) FROM measurements WHERE excluded = 0) AS min_weight_grams,
+    (SELECT MAX(weight_grams) FROM measurements WHERE excluded = 0) AS max_weight_grams;
+

@@ -91,10 +91,22 @@
     <string name="sort_by_name">By name</string>
     <string name="sort_by_last_weighed">By last weighed</string>
     <string name="sort_by_last_watered">By last watered</string>
+    <string name="filter_chip_label">Filter</string>
+    <string name="filter_dialog_title">Filter plants</string>
+    <string name="filter_only_with_photo">With photo only</string>
+    <string name="filter_acquired_date_title">Date acquired</string>
+    <string name="filter_date_from">From</string>
+    <string name="filter_date_to">To</string>
+    <string name="filter_date_any">any</string>
+    <string name="filter_species_title">Plant species</string>
+    <string name="filter_apply_button">Apply filter</string>
+    <string name="filter_clear_button">Clear filter</string>
 
     <!-- SpeciesScreen -->
     <string name="species_screen_title">Plant species</string>
     <string name="species_id_format">ID: %1$s</string>
+    <string name="error_failed_to_delete_species">Couldn\u0027t delete species</string>
+    <string name="error_failed_to_save_species">Couldn\u0027t save species</string>
 
     <!-- ViewModel -->
     <string name="error_cannot_open_file">Failed to open file</string>
@@ -109,4 +121,5 @@
     <string name="add_photo">Add photo</string>
     <string name="days_plateau_not_visible">Plateau is not visible yet</string>
     <string name="drying_constant_rate">Even drying: %1$.1f g/d</string>
+    <string name="species_guide">Species guide</string>
 </resources>

@@ -24,13 +24,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExpandedFullScreenSearchBar
@@ -42,11 +45,13 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -54,6 +59,7 @@ import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarState
 import androidx.compose.material3.SearchBarValue
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.contentColorFor
@@ -66,11 +72,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -79,13 +87,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import coil.compose.AsyncImage
+import com.zghonnyk.domain.FilterDateField
 import com.zghonnyk.domain.PlantId
 import com.zghonnyk.domain.state.DELETE_DELAY_MS
 import com.zghonnyk.domain.state.PendingDelete
+import com.zghonnyk.domain.state.PlantIntent
 import com.zghonnyk.domain.state.PlantSort
 import com.zghonnyk.domain.state.PlantState
 import com.zghonnyk.domain.state.SortDirection
 import com.zghonnyk.plateau.feature.main.R
+import com.zghonnyk.plateau.feature.main.ui.components.MeasurementDateTimePicker
 import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.L3
 import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.L4
 import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.Level
@@ -100,8 +111,11 @@ import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.nestPaddingHoriz
 import com.zghonnyk.plateau.feature.main.ui.state.PlantUi
 import com.zghonnyk.ui.theme.Nest
 import com.zghonnyk.ui.theme.spacing
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
 
 private const val CSV_FILE_NAME = "plateau.csv"
 
@@ -110,6 +124,10 @@ fun PotsScreen(
     plants: List<PlantUi>,
     sort: PlantSort,
     onChangeSort: (PlantSort) -> Unit,
+    isFilterActive: Boolean,
+    onOpenFilter: () -> Unit,
+    filteringPlants: PlantState.FilteringPlants?,
+    onFilterIntent: (PlantIntent.Filter) -> Unit,
     editingPlant: PlantState.EditingName?,
     onSelect: (PlantId) -> Unit,
     onEdit: (PlantId) -> Unit,
@@ -123,11 +141,21 @@ fun PotsScreen(
     onSelectSpecies: (Long?) -> Unit,
     pendingDeletes: List<PendingDelete>,
     onUndoDelete: (PlantId) -> Unit,
-    onAddPhoto: (PlantId, Uri) -> Unit
-) {
+    onAddPhoto: (PlantId, Uri) -> Unit,
+    matchedIds: Set<PlantId>,
+    onSearchQueryChange: (String) -> Unit,
+    onOpenSpecies: () -> Unit,
+
+    ) {
     val name = rememberTextFieldState(editingPlant?.nameInput ?: "")
+
     val searchBarState = rememberSearchBarState()
     val searchFieldState = rememberTextFieldState()
+    LaunchedEffect(searchFieldState) {
+        snapshotFlow { searchFieldState.text.toString() }
+            .distinctUntilChanged()
+            .collect(onSearchQueryChange)
+    }
     val lazyListState = rememberLazyListState()
     val isFabExpanded by remember {
         derivedStateOf {
@@ -148,12 +176,21 @@ fun PotsScreen(
                 modifier = Modifier,
                 sort = sort,
                 onChangeSort = onChangeSort,
+                matchedIds = matchedIds,
+                isFilterActive = isFilterActive,
+                onOpenFilter = onOpenFilter,
             )
         },
         floatingActionButton = {
-            AddPlantFab(
-                onClick = onAddPlantClick, expanded = isFabExpanded
-            )
+            Column() {
+                SmallFloatingActionButton (onOpenSpecies) {
+                    Text(stringResource(R.string.species_guide))
+                }
+                AddPlantFab(
+                    onClick = onAddPlantClick, expanded = isFabExpanded
+                )
+            }
+
         },
     ) { innerPadding ->
         NestRoot {
@@ -177,6 +214,21 @@ fun PotsScreen(
             EditPlantDialog(
                 it, onToggleDropdown, onSelectSpecies,
                 { onSave(name.text.toString()) }, onCancel = onCancelEdit
+            )
+        }
+
+        filteringPlants?.let { modal ->
+            FilterPlantsDialog(
+                modal = modal,
+                onToggleSpecies = { id -> onFilterIntent(PlantIntent.Filter.ToggleSpecies(id)) },
+                onToggleOnlyWithPhoto = { onFilterIntent(PlantIntent.Filter.ToggleOnlyWithPhoto) },
+                onOpenDatePicker = { field -> onFilterIntent(PlantIntent.Filter.OpenDatePicker(field)) },
+                onDismissDatePicker = { onFilterIntent(PlantIntent.Filter.DismissDatePicker) },
+                onSelectDate = { ms -> onFilterIntent(PlantIntent.Filter.SelectDate(ms)) },
+                onClearDate = { field -> onFilterIntent(PlantIntent.Filter.ClearDate(field)) },
+                onApply = { onFilterIntent(PlantIntent.Filter.Apply) },
+                onClear = { onFilterIntent(PlantIntent.Filter.Clear) },
+                onDismiss = { onFilterIntent(PlantIntent.Filter.Apply) },
             )
         }
     }
@@ -315,7 +367,10 @@ fun PlantsSearchTopBar(
     onSelectPlant: (PlantId) -> Unit,
     modifier: Modifier,
     sort: PlantSort,
-    onChangeSort: (PlantSort) -> Unit
+    onChangeSort: (PlantSort) -> Unit,
+    matchedIds: Set<PlantId>,
+    isFilterActive: Boolean,
+    onOpenFilter: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val collapse: () -> Unit = { scope.launch { searchBarState.animateToCollapsed() } }
@@ -342,14 +397,133 @@ fun PlantsSearchTopBar(
             horizontalArrangement = Arrangement.spacedBy(spacing.small),
         ) {
             SortChip(sort = sort, onChangeSort = onChangeSort)
-            // Сюда рядом добавим чип фильтрации
-        }
+            FilterChip(
+                selected = isFilterActive,
+                onClick = onOpenFilter,
+                label = { Text(stringResource(R.string.filter_chip_label)) },
+            )        }
     }
     ExpandedFullScreenSearchBar(state = searchBarState, inputField = inputField) {
         PlantSearchResults(
-            plants = filterPlants(plants, textFieldState.text),
+            plants,
             onSelect = { collapse(); onSelectPlant(it) },
+            matchedIds = matchedIds,
         )
+    }
+}
+
+@Composable
+fun FilterPlantsDialog(
+    modal: PlantState.FilteringPlants,
+    onToggleSpecies: (Long) -> Unit,
+    onToggleOnlyWithPhoto: () -> Unit,
+    onOpenDatePicker: (FilterDateField) -> Unit,
+    onDismissDatePicker: () -> Unit,
+    onSelectDate: (Long) -> Unit,
+    onClearDate: (FilterDateField) -> Unit,
+    onApply: () -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) = AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(stringResource(R.string.filter_dialog_title)) },
+    text = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(spacing.small),
+        ) {
+            CheckboxRow(
+                label = stringResource(R.string.filter_only_with_photo),
+                checked = modal.draft.onlyWithPhoto,
+                onClick = onToggleOnlyWithPhoto,
+            )
+            HorizontalDivider()
+            Text(
+                text = stringResource(R.string.filter_acquired_date_title),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            DateRangeRow(
+                label = stringResource(R.string.filter_date_from),
+                timestampMs = modal.draft.acquiredFromMs,
+                onPick = { onOpenDatePicker(FilterDateField.From) },
+                onClear = { onClearDate(FilterDateField.From) },
+            )
+            DateRangeRow(
+                label = stringResource(R.string.filter_date_to),
+                timestampMs = modal.draft.acquiredToMs,
+                onPick = { onOpenDatePicker(FilterDateField.To) },
+                onClear = { onClearDate(FilterDateField.To) },
+            )
+            HorizontalDivider()
+            Text(
+                text = stringResource(R.string.filter_species_title),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            modal.speciesList.forEach { species ->
+                CheckboxRow(
+                    label = species.latinName,
+                    checked = species.id.value in modal.draft.speciesIds,
+                    onClick = { onToggleSpecies(species.id.value) },
+                )
+            }
+        }
+        if (modal.activeDatePicker != null) {
+            MeasurementDateTimePicker(
+                onDismiss = onDismissDatePicker,
+                onDateTimeSelected = { instant -> onSelectDate(instant.toEpochMilli()) },
+            )
+        }
+    },
+    confirmButton = {
+        TextButton(onClick = onApply) {
+            Text(stringResource(R.string.filter_apply_button))
+        }
+    },
+    dismissButton = {
+        TextButton(onClick = onClear) {
+            Text(stringResource(R.string.filter_clear_button))
+        }
+    },
+)
+
+@Composable
+private fun CheckboxRow(
+    label: String,
+    checked: Boolean,
+    onClick: () -> Unit,
+) = Row(
+    modifier = Modifier
+        .fillMaxWidth()
+        .clickable(onClick = onClick),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Checkbox(checked = checked, onCheckedChange = { onClick() })
+    Text(text = label, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun DateRangeRow(
+    label: String,
+    timestampMs: Long?,
+    onPick: () -> Unit,
+    onClear: () -> Unit,
+) = Row(
+    modifier = Modifier.fillMaxWidth(),
+    horizontalArrangement = Arrangement.SpaceBetween,
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    TextButton(onClick = onPick) {
+        val formatted = timestampMs?.let {
+            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+        } ?: stringResource(R.string.filter_date_any)
+        Text("$label: $formatted")
+    }
+    if (timestampMs != null) {
+        TextButton(onClick = onClear) {
+            Text("✕")
+        }
     }
 }
 
@@ -365,23 +539,46 @@ private val SEARCH_PHOTO_NEST = Nest(2)
 @Composable
 private fun PlantSearchResults(
     plants: List<PlantUi>,
+    matchedIds: Set<PlantId>,
     onSelect: (PlantId) -> Unit,
-) = LazyColumn(
-    modifier = Modifier.fillMaxSize(),
-    contentPadding = PaddingValues(spacing.medium),
-    verticalArrangement = Arrangement.spacedBy(spacing.small),
 ) {
-    items(plants, key = { it.id.value }) { plant ->
-        ListItem(
-            modifier = Modifier.clickable { onSelect(plant.id) },
-            leadingContent = {
-                rememberPhotoFile(plant.plantPhoto)?.let {
-                    PlantPhoto(it, spacing.large, SEARCH_PHOTO_NEST.innerShape)
-                }
-            },
-            supportingContent = { Text(plant.latinName) },
-            content = { Text(plant.name) },
-        )
+    val ordered = remember(plants, matchedIds) {
+        if (matchedIds.isEmpty()) plants
+        else {
+            val byId = plants.associateBy { it.id }
+            val matched = matchedIds.mapNotNull { byId[it] }
+            val rest = plants.filterNot { it.id in matchedIds }
+            matched + rest
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(spacing.medium),
+        verticalArrangement = Arrangement.spacedBy(spacing.small),
+    ) {
+        items(ordered, key = { it.id.value }) { plant ->
+            val isMatched = plant.id in matchedIds
+            ListItem(
+                modifier = Modifier
+                    .clip(MaterialTheme.shapes.medium)
+                    .clickable { onSelect(plant.id) },
+                colors = ListItemDefaults.colors(
+                    containerColor = if (isMatched) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        Color.Transparent
+                    }
+                ),
+                leadingContent = {
+                    rememberPhotoFile(plant.plantPhoto)?.let {
+                        PlantPhoto(it, spacing.large, SEARCH_PHOTO_NEST.innerShape)
+                    }
+                },
+                supportingContent = { Text(plant.latinName) },
+                content = { Text(plant.name) },
+            )
+        }
     }
 }
 

@@ -1,9 +1,12 @@
 package com.zghonnyk.domain.state
 
+import com.zghonnyk.domain.CareStatistics
+import com.zghonnyk.domain.FilterDateField
 import com.zghonnyk.domain.Measurement
 import com.zghonnyk.domain.MeasurementId
 import com.zghonnyk.domain.PhotoSource
 import com.zghonnyk.domain.PlantId
+import com.zghonnyk.domain.SpeciesId
 import com.zghonnyk.domain.SpeciesSelection
 import com.zghonnyk.domain.Watering
 import com.zghonnyk.domain.WateringEventId
@@ -31,6 +34,9 @@ sealed interface PlantIntent {
         data class SelectPlant(val plantId: PlantId) : Overview
         data object OpenAddPlant : Overview
 
+        data object OpenStats : Overview
+        data object OpenSpecies : Overview
+        data object OpenFilter : Overview
         data class ChangeSort(val sort: PlantSort) : Overview
         data class StartEditingPlantName(val plantId: PlantId) : Overview
         data class AddPhoto(val plantId: PlantId, val uri: PhotoSource) : Overview
@@ -40,12 +46,17 @@ sealed interface PlantIntent {
             data class Undo(val plantId: PlantId) : Deletion
             data class Commit(val plantId: PlantId) : Deletion
         }
+        data class ChangeSearch(val query: String) : Overview
     }
 
     sealed interface EditingName : PlantIntent {
         data class Save(val name: String) : EditingName
         data class ToggleDropdown(val expanded: Boolean) : EditingName
         data class SelectSpecies(val speciesId: Long?) : EditingName
+    }
+
+    sealed interface Stats : PlantIntent{
+        data class StatsLoaded(val statistics: CareStatistics) : Stats
     }
 
     sealed interface Creating : PlantIntent {
@@ -137,5 +148,46 @@ sealed interface PlantIntent {
         data object OpenDateTimePicker : Repotting
         data object CloseDateTimePicker : Repotting
         data class SetRepottingTimestamp(val timestamp: Instant?) : Repotting
+    }
+
+    sealed interface Filter : PlantIntent {
+        data class ToggleSpecies(val speciesId: Long) : Filter
+        data object ToggleOnlyWithPhoto : Filter
+        data class OpenDatePicker(val field: FilterDateField) : Filter
+        data object DismissDatePicker : Filter
+        data class SelectDate(val timestampMs: Long) : Filter
+        data class ClearDate(val field: FilterDateField) : Filter
+        data object Apply : Filter
+        data object Clear : Filter
+        data class SpeciesLoaded(val species: List<DomainSpecies>) : Filter
+    }
+
+    sealed interface SpeciesIntent : PlantIntent {
+        data class ChangeSearch(val query: String) : SpeciesIntent
+        data class ChangeSort(val sort: SpeciesSort) : SpeciesIntent
+        data object OpenFilter : SpeciesIntent
+        data class TogglePotType(val potType: String) : SpeciesIntent
+        data class ToggleWateringMethod(val method: String) : SpeciesIntent
+        data class ChangeMinInterval(val value: Int?) : SpeciesIntent
+        data class ChangeMaxInterval(val value: Int?) : SpeciesIntent
+        data object ApplyFilter : SpeciesIntent
+        data object ClearFilter : SpeciesIntent
+        data class MatchedIdsLoaded(val ids: Set<SpeciesId>) : SpeciesIntent
+
+        data object OpenCreate : SpeciesIntent
+        data class OpenEdit(val species: DomainSpecies) : SpeciesIntent
+        data object DismissEditor : SpeciesIntent
+
+        data class ChangeName(val value: String) : SpeciesIntent
+        data class ChangeFamily(val value: String) : SpeciesIntent
+        data class ChangeCommonName(val value: String) : SpeciesIntent
+        data class ChangeTargetPotType(val value: String?) : SpeciesIntent
+        data class ChangeWateringMethod(val value: String?) : SpeciesIntent
+        data class ChangeMaxIntervalDays(val value: String) : SpeciesIntent
+        data class ChangeOrigin(val value: String) : SpeciesIntent
+        data class ChangeSource(val value: String) : SpeciesIntent
+
+        data object SaveEditor : SpeciesIntent
+        data class DeleteSpecies(val id: SpeciesId) : SpeciesIntent
     }
 }

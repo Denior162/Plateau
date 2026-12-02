@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.zghonnyk.domain.DryingConfig
+import com.zghonnyk.domain.PlantFilter
 import com.zghonnyk.domain.PlantId
 import com.zghonnyk.domain.state.Cmd
 import com.zghonnyk.domain.state.DEFAULT_SORT
@@ -13,6 +14,7 @@ import com.zghonnyk.domain.state.PendingDelete
 import com.zghonnyk.domain.state.PlantIntent
 import com.zghonnyk.domain.state.PlantState
 import com.zghonnyk.domain.state.applyPlants
+import com.zghonnyk.domain.state.currentFilter
 import com.zghonnyk.domain.state.currentSort
 import com.zghonnyk.domain.state.update
 import com.zghonnyk.domain.state.updateDeletions
@@ -96,10 +98,14 @@ class PlantsViewModel(
         )
 
         val plantsFlow = _uiState
-            .map { (it as? PlantState.Active)?.currentSort ?: DEFAULT_SORT }
+            .map { state ->
+                val active = state as? PlantState.Active
+                (active?.currentSort ?: DEFAULT_SORT) to (active?.currentFilter ?: PlantFilter.EMPTY)
+            }
             .distinctUntilChanged()
-            .flatMapLatest { sort -> effects.observePlants(sort) }
+            .flatMapLatest { (sort, filter) -> effects.observePlants(sort, filter) }
             .shareIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), replay = 1)
+
 
         viewModelScope.launch {
             plantsFlow.collect { facts ->
@@ -112,6 +118,17 @@ class PlantsViewModel(
             combine(plantsFlow, _now) { facts, now ->
                 facts.associate { it.id to it.toUi(now, config.epsilon, zoneId, config) }
             }.collect { _uiPlants.value = it }
+        }
+        viewModelScope.launch {
+            _uiState
+                .map { (it as? PlantState.Overview)?.searchQuery.orEmpty().trim() }
+                .distinctUntilChanged()
+                .flatMapLatest { query -> effects.observeSearchPlantIds(query) }
+                .collect { ids ->
+                    _uiState.update { state ->
+                        if (state is PlantState.Overview) state.copy(matchedIds = ids) else state
+                    }
+                }
         }
     }
 
@@ -135,8 +152,6 @@ class PlantsViewModel(
             is Cmd.CopyPhoto -> effects.copyPhoto(cmd)
             is Cmd.DeletePhoto -> effects.deletePhoto(cmd)
             is Cmd.UpdatePlant -> effects.updatePlant(cmd)
-            is Cmd.LoadEditingSpecies -> effects.loadEditingSpecies(cmd)
-            is Cmd.LoadCreatingSpecies -> effects.loadCreatingSpecies(cmd)
             is Cmd.UpdateMeasurement -> effects.updateMeasurement(cmd)
             is Cmd.UpdateWatering -> effects.updateWatering(cmd)
             is Cmd.DeleteMeasurement -> effects.deleteMeasurement(cmd)
@@ -150,6 +165,17 @@ class PlantsViewModel(
 
             is Cmd.CopyPlantPhoto -> effects.copyPlantPhoto(cmd)
             is Cmd.SavePlantPhoto -> effects.savePlantPhoto(cmd)
+            is Cmd.LoadEditingSpecies -> effects.loadEditingSpecies(
+                cmd
+            )
+            is Cmd.LoadCreatingSpecies -> effects.loadCreatingSpecies(cmd)
+            is Cmd.LoadFilterSpecies -> effects.loadFilterSpecies(cmd)
+            is Cmd.LoadSpecies -> effects.loadSpecies(cmd)
+            is Cmd.LoadFilteredSpecies -> effects.loadFilteredSpecies(cmd)
+            is Cmd.DeleteSpecies -> effects.deleteSpecies(cmd)
+            is Cmd.InsertSpecies -> effects.insertSpecies(cmd)
+            is Cmd.UpdateSpecies -> effects.updateSpecies(cmd)
+            is Cmd.LoadStats -> effects.loadStats(cmd)
         }
 
 

@@ -325,7 +325,6 @@ private fun AddPlantTopBar(
     )
 }
 
-// TODO: добавьте хотя бы один тестовый Species, иначе Selected/Dark превью упадут на first()
 private val previewSpecies = emptyList<Species>()
 
 @Composable

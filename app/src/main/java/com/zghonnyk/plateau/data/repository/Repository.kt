@@ -4,6 +4,7 @@ import android.net.Uri
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import com.zghonnyk.domain.MonthlyStatItem
+import com.zghonnyk.domain.PlantFilter
 import com.zghonnyk.domain.PlantPeakWeight
 import com.zghonnyk.domain.SpeciesMeasurementStats
 import com.zghonnyk.plateau.data.db.Measurements
@@ -27,11 +28,21 @@ data class ImportSummary(
 fun fetchAllMeasurements(db: PlateauDatabase) =
     db.plateauDatabaseQueries.selectAllMeasurements().executeAsList()
 
-fun observePlantOverview(db: PlateauDatabase, sortKey: String) =
-    db.plateauDatabaseQueries
-        .selectPlantOverview(sortKey)
-        .asFlow()
-        .mapToList(Dispatchers.IO)
+fun observePlantOverview(
+    db: PlateauDatabase,
+    sortKey: String,
+    filter: PlantFilter,
+) = db.plateauDatabaseQueries
+    .selectPlantOverview(
+        filterBySpecies = if (filter.speciesIds.isEmpty()) 0L else 1L,
+        speciesIds = filter.speciesIds,
+        onlyWithPhoto = if (filter.onlyWithPhoto) 1L else 0L,
+        acquiredFromMs = filter.acquiredFromMs,
+        acquiredToMs = filter.acquiredToMs,
+        sortKey = sortKey,
+    )
+    .asFlow()
+    .mapToList(Dispatchers.IO)
 
 fun observeActivePhaseMeasurements(db: PlateauDatabase) =
     db.plateauDatabaseQueries.selectActivePhaseMeasurements().asFlow().mapToList(Dispatchers.IO)

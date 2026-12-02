@@ -1,8 +1,12 @@
 package com.zghonnyk.plateau.ui.state.viewmodel
 
 import androidx.core.net.toUri
+import app.cash.sqldelight.coroutines.asFlow
+import app.cash.sqldelight.coroutines.mapToList
 import com.zghonnyk.domain.ActiveDryingPhase
 import com.zghonnyk.domain.AnalyzedPhase
+import com.zghonnyk.domain.CareOverviewStat
+import com.zghonnyk.domain.CareStatistics
 import com.zghonnyk.domain.DryingConfig
 import com.zghonnyk.domain.DryingForecast
 import com.zghonnyk.domain.Epoch
@@ -10,7 +14,10 @@ import com.zghonnyk.domain.Measurement
 import com.zghonnyk.domain.MeasurementId
 import com.zghonnyk.domain.Noise
 import com.zghonnyk.domain.PlantFacts
+import com.zghonnyk.domain.PlantFilter
 import com.zghonnyk.domain.PlantId
+import com.zghonnyk.domain.SpeciesId
+import com.zghonnyk.domain.SpeciesStatItem
 import com.zghonnyk.domain.Tare
 import com.zghonnyk.domain.analyzeDrying
 import com.zghonnyk.domain.latestMoisture
@@ -23,6 +30,7 @@ import com.zghonnyk.domain.state.PlantIntent.Loaded.CreatingSpecies
 import com.zghonnyk.domain.state.PlantIntent.Loaded.EditingSpecies
 import com.zghonnyk.domain.state.PlantSort
 import com.zghonnyk.domain.state.SortDirection
+import com.zghonnyk.domain.state.SpeciesSort
 import com.zghonnyk.domain.timeline
 import com.zghonnyk.plateau.data.db.PlateauDatabase
 import com.zghonnyk.plateau.data.repository.PotChoice.New
@@ -40,6 +48,7 @@ import com.zghonnyk.plateau.data.repository.removePlant
 import com.zghonnyk.plateau.data.repository.updateMeasurement
 import com.zghonnyk.plateau.data.repository.updatePlant
 import com.zghonnyk.plateau.data.repository.updateWatering
+import com.zghonnyk.plateau.data.toDomain
 import com.zghonnyk.plateau.data.toSqlKey
 import com.zghonnyk.plateau.di.PlantDeps
 import com.zghonnyk.plateau.domain.importBackup
@@ -55,7 +64,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -71,7 +82,8 @@ interface PlantEffects {
         emitEffect: (PlantsViewModel.PlantEffect) -> Unit,
     )
 
-    fun observePlants(sort: PlantSort): Flow<List<PlantFacts>>
+    fun observePlants(sort: PlantSort, filter: PlantFilter): Flow<List<PlantFacts>>
+    fun observeSearchPlantIds(query: String): Flow<Set<PlantId>>
     fun exportCsv(cmd: Cmd.ExportCsv)
     fun importCsv(cmd: Cmd.ImportCsv)
     fun savePruning(cmd: Cmd.SavePruning)
@@ -84,6 +96,10 @@ interface PlantEffects {
     fun updatePlant(cmd: Cmd.UpdatePlant)
     fun loadEditingSpecies(cmd: Cmd.LoadEditingSpecies)
     fun loadCreatingSpecies(cmd: Cmd.LoadCreatingSpecies)
+    fun loadFilterSpecies(cmd: Cmd.LoadFilterSpecies)
+    fun loadFilteredSpecies(cmd: Cmd.LoadFilteredSpecies)
+    fun loadSpecies(cmd: Cmd.LoadSpecies)
+    fun loadStats(cmd: Cmd.LoadStats)
     fun updateMeasurement(cmd: Cmd.UpdateMeasurement)
     fun updateWatering(cmd: Cmd.UpdateWatering)
     fun deleteMeasurement(cmd: Cmd.DeleteMeasurement)
@@ -95,6 +111,10 @@ interface PlantEffects {
 
     fun copyPlantPhoto(cmd: Cmd.CopyPlantPhoto)
     fun savePlantPhoto(cmd: Cmd.SavePlantPhoto)
+
+    fun insertSpecies(cmd: Cmd.InsertSpecies)
+    fun updateSpecies(cmd: Cmd.UpdateSpecies)
+    fun deleteSpecies(cmd: Cmd.DeleteSpecies)
 }
 
 class PlantEffectsImpl(
@@ -128,70 +148,84 @@ class PlantEffectsImpl(
             ActiveDryingPhase(measurements).analyzeDrying(dryingConfig, noise)
         }
 
-    override fun observePlants(sort: PlantSort): Flow<List<PlantFacts>> =
-        combine(
-            observePlantOverview(database, sort.toSqlKey()),
-            observeActivePhaseMeasurements(database),
-        ) { overview, activeRows ->
-            val activeByPlant = activeRows.groupBy { it.plant_id }
+    override fun observePlants(
+        sort: PlantSort,
+        filter: PlantFilter,
+    ): Flow<List<PlantFacts>> = combine(
+        observePlantOverview(
+            database,
+            sort.toSqlKey(),
+            filter,
+        ),
+        observeActivePhaseMeasurements(database),
+    ) { overview, activeRows ->
+        val activeByPlant = activeRows.groupBy { it.plant_id }
 
-            val facts = overview.map { row ->
-                val plantId = PlantId(row.id)
+        val facts = overview.map { row ->
+            val plantId = PlantId(row.id)
 
-                val measurements = activeByPlant[row.id].orEmpty().map {
-                    Measurement(
-                        id = MeasurementId(it.id),
-                        plantId = plantId,
-                        timestamp = Instant.ofEpochMilli(it.timestamp),
-                        weightGrams = it.weight_grams,
-                    )
-                }
-                val phases = splitIntoPhases(measurements, emptyList())
-                val noise = listOf(Epoch(phases)).noise(dryingConfig)
-                val analyzedPhases = phases.map { phase ->
-                    AnalyzedPhase(phase, analyzeCached(phase.measurements, noise))
-                }
-
-                val currentAnalyzed = analyzedPhases.lastOrNull()
-                val activeMeasurements = currentAnalyzed?.phase?.measurements.orEmpty()
-                val forecast = currentAnalyzed?.forecast ?: DryingForecast.InsufficientData(null)
-
-                val lastWeighedAt = row.last_weighed_at?.let(Instant::ofEpochMilli)
-                val pot: Tare = row.tare_grams?.let { Tare.Known(it) } ?: Tare.Unknown
-
-                PlantFacts(
-                    id = plantId,
-                    name = row.plant_name,
-                    latinName = row.species_name ?: "Incertae sedis",
-                    dryingForecast = forecast,
-                    lastWeighedAt = lastWeighedAt,
-                    speciesId = row.species_id,
-                    hasWatering = row.has_watering != 0L,
-                    activeMeasurements = activeMeasurements,
-                    readyAt = readyAt(lastWeighedAt, forecast.recommendedInterval),
-                    moisture = analyzedPhases.latestMoisture(pot),
-                    timeline = timeline(emptyList(), emptyList()),
-                    plantPhoto = row.photo_path,
+            val measurements = activeByPlant[row.id].orEmpty().map {
+                Measurement(
+                    id = MeasurementId(it.id),
+                    plantId = plantId,
+                    timestamp = Instant.ofEpochMilli(it.timestamp),
+                    weightGrams = it.weight_grams,
                 )
             }
+            val phases = splitIntoPhases(measurements, emptyList())
+            val noise = listOf(Epoch(phases)).noise(dryingConfig)
+            val analyzedPhases = phases.map { phase ->
+                AnalyzedPhase(phase, analyzeCached(phase.measurements, noise))
+            }
 
-            when (sort) {
-                is PlantSort.ByWeightingInterval -> {
-                    val comparator = compareBy<PlantFacts> { it.activeMeasurements.isNotEmpty() }
-                        .thenBy(nullsLast()) { it.readyAt }
+            val currentAnalyzed = analyzedPhases.lastOrNull()
+            val activeMeasurements = currentAnalyzed?.phase?.measurements.orEmpty()
+            val forecast = currentAnalyzed?.forecast ?: DryingForecast.InsufficientData(null)
+
+            val lastWeighedAt = row.last_weighed_at?.let(Instant::ofEpochMilli)
+            val pot: Tare = row.tare_grams?.let { Tare.Known(it) } ?: Tare.Unknown
+
+            PlantFacts(
+                id = plantId,
+                name = row.plant_name,
+                latinName = row.species_name ?: "Incertae sedis",
+                dryingForecast = forecast,
+                lastWeighedAt = lastWeighedAt,
+                speciesId = row.species_id,
+                hasWatering = row.has_watering != 0L,
+                activeMeasurements = activeMeasurements,
+                readyAt = readyAt(lastWeighedAt, forecast.recommendedInterval),
+                moisture = analyzedPhases.latestMoisture(pot),
+                timeline = timeline(emptyList(), emptyList()),
+                plantPhoto = row.photo_path,
+            )
+        }
+
+        when (sort) {
+            is PlantSort.ByWeightingInterval -> {
+                val comparator =
+                    compareBy<PlantFacts> { it.activeMeasurements.isNotEmpty() }.thenBy(nullsLast()) { it.readyAt }
                         .thenBy {
                             (it.dryingForecast as? DryingForecast.Active)?.daysUntilPlateau
                                 ?: Int.MAX_VALUE
                         }
-                    if (sort.direction == SortDirection.Asc) {
-                        facts.sortedWith(comparator)
-                    } else {
-                        facts.sortedWith(comparator.reversed())
-                    }
+                if (sort.direction == SortDirection.Asc) {
+                    facts.sortedWith(comparator)
+                } else {
+                    facts.sortedWith(comparator.reversed())
                 }
-                else -> facts
             }
-        }.flowOn(Dispatchers.Default)
+
+            else -> facts
+        }
+    }.flowOn(Dispatchers.Default)
+
+    override fun observeSearchPlantIds(query: String): Flow<Set<PlantId>> {
+        val trimmed = query.trim()
+        if (trimmed.trim().isEmpty()) return flowOf(emptySet())
+        return database.plateauDatabaseQueries.searchPlants(q = trimmed).asFlow()
+            .mapToList(Dispatchers.IO).map { rows -> rows.mapTo(linkedSetOf()) { PlantId(it.id) } }
+    }
 
     override fun exportCsv(cmd: Cmd.ExportCsv) {
         scope.launch(Dispatchers.IO) {
@@ -282,14 +316,12 @@ class PlantEffectsImpl(
 
     override fun copyPlantPhoto(cmd: Cmd.CopyPlantPhoto) {
         scope.launch {
-            runCatching { deps.copyPhoto(cmd.uri.value.toUri()) }
-                .onSuccess { path ->
-                    dispatch(PlantIntent.Overview.PhotoCopied(cmd.plantId, path))
-                }
-                .onFailure { e ->
-                    if (e is CancellationException) throw e
-                    emitEffect(ShowMessage(Resource(R.string.error_failed_to_add_photo)))
-                }
+            runCatching { deps.copyPhoto(cmd.uri.value.toUri()) }.onSuccess { path ->
+                dispatch(PlantIntent.Overview.PhotoCopied(cmd.plantId, path))
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                emitEffect(ShowMessage(Resource(R.string.error_failed_to_add_photo)))
+            }
         }
     }
 
@@ -315,14 +347,99 @@ class PlantEffectsImpl(
         }
     }
 
-    private suspend fun loadSpecies(): List<com.zghonnyk.domain.Species> =
-        withContext(Dispatchers.IO) {
-            fetchAllSpecies(database).map { db ->
-                com.zghonnyk.domain.Species(
-                    id = com.zghonnyk.domain.SpeciesId(db.id),
-                    latinName = db.name,
+    override fun loadFilterSpecies(cmd: Cmd.LoadFilterSpecies) {
+        scope.launch {
+            dispatch(PlantIntent.Filter.SpeciesLoaded(loadSpecies()))
+        }
+    }
+
+    override fun loadFilteredSpecies(cmd: Cmd.LoadFilteredSpecies) {
+        scope.launch {
+            val (sortedList, matchedIds) = withContext(Dispatchers.IO) {
+                val all = fetchAllSpecies(database).map { it.toDomain() }
+                val q = cmd.query.trim()
+                val matched: Set<SpeciesId> = if (q.isEmpty()) {
+                    emptySet()
+                } else {
+                    all.filter { s ->
+                        s.name.contains(q, ignoreCase = true) ||
+                                s.commonName?.contains(q, ignoreCase = true) == true ||
+                                s.family?.contains(q, ignoreCase = true) == true
+                    }.mapTo(linkedSetOf()) { it.id }
+                }
+
+                val minDays = cmd.filter.minIntervalDays
+                val maxDays = cmd.filter.maxIntervalDays
+
+                val filtered = all.filter { s ->
+                    val interval = s.maxIntervalDays
+                    val potOk = cmd.filter.potTypes.isEmpty() ||
+                            (s.targetPotType != null && s.targetPotType in cmd.filter.potTypes)
+                    val waterOk = cmd.filter.wateringMethods.isEmpty() ||
+                            (s.wateringMethod != null && s.wateringMethod in cmd.filter.wateringMethods)
+                    val minOk = minDays == null || (interval != null && interval >= minDays)
+                    val maxOk = maxDays == null || (interval != null && interval <= maxDays)
+                    potOk && waterOk && minOk && maxOk
+                }
+
+                val sorted = when (cmd.sort) {
+                    SpeciesSort.NAME_ASC -> filtered.sortedBy { it.name.lowercase() }
+                    SpeciesSort.NAME_DESC -> filtered.sortedByDescending { it.name.lowercase() }
+                    SpeciesSort.INTERVAL_ASC -> filtered.sortedBy { it.maxIntervalDays ?: Int.MAX_VALUE }
+                    SpeciesSort.INTERVAL_DESC -> filtered.sortedByDescending { it.maxIntervalDays ?: -1 }
+                }
+                sorted to matched
+            }
+            dispatch(PlantIntent.Loaded.Species(sortedList))
+            dispatch(PlantIntent.SpeciesIntent.MatchedIdsLoaded(matchedIds))
+        }
+    }
+    override fun loadSpecies(cmd: Cmd.LoadSpecies) {
+        scope.launch {
+            dispatch(PlantIntent.Loaded.Species(loadSpecies()))
+        }
+    }
+
+    override fun loadStats(cmd: Cmd.LoadStats) {
+        scope.launch {
+            val stats = withContext(Dispatchers.IO) {
+                val queries = database.plateauDatabaseQueries
+                val overview = queries.getWateringAndWeightOverview().executeAsOne()
+                val speciesStats = queries.getSpeciesMeasurementStats().executeAsList().map { row ->
+                    SpeciesStatItem(
+                        speciesName = row.species_name,
+                        activePlantsCount = row.active_plants_count,
+                        totalMeasurements = row.total_measurements,
+                        avgWeightGrams = row.avg_weight_grams ?: 0.0,
+                        maxWeightGrams = row.max_weight_grams,
+                    )
+                }
+                val monthlyStats = queries.getMonthlyMeasurementStats()
+                    .executeAsList()
+                    .map { it.toDomain() }
+                val medianEvaporation = queries.getGlobalMedianDailyEvaporation()
+                    .executeAsOneOrNull() ?: 0.0
+
+                CareStatistics(
+                    overview = CareOverviewStat(
+                        activePlants = overview.active_plants,
+                        totalWaterings = overview.total_waterings,
+                        totalWaterMl = overview.total_water_ml,
+                        minWeightGrams = overview.min_weight_grams,
+                        maxWeightGrams = overview.max_weight_grams,
+                    ),
+                    speciesStats = speciesStats,
+                    monthlyStats = monthlyStats,
+                    medianEvaporationPerDay = medianEvaporation,
                 )
             }
+            dispatch(PlantIntent.Stats.StatsLoaded(stats))
+        }
+    }
+
+    private suspend fun loadSpecies(): List<com.zghonnyk.domain.Species> =
+        withContext(Dispatchers.IO) {
+            fetchAllSpecies(database).map { db -> db.toDomain() }
         }
 
     override fun updateMeasurement(cmd: Cmd.UpdateMeasurement) {
@@ -408,6 +525,79 @@ class PlantEffectsImpl(
                 timestamp = System.currentTimeMillis(),
                 filePath = cmd.relativePath,
             )
+        }
+    }
+
+    override fun insertSpecies(cmd: Cmd.InsertSpecies) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                database.plateauDatabaseQueries.insertSpeciesFull(
+                    name = cmd.name,
+                    family = cmd.family,
+                    common_name = cmd.commonName,
+                    soil_id = null,
+                    dry_down_pct = null,
+                    extra_days = null,
+                    target_pot_type = cmd.targetPotType,
+                    watering_method = cmd.wateringMethod,
+                    max_interval_days = cmd.maxIntervalDays,
+                    origin = cmd.origin,
+                    source = cmd.source,
+                )
+            }
+            loadFilteredSpecies(
+                Cmd.LoadFilteredSpecies(
+                    sort = cmd.sort,
+                    filter = cmd.filter,
+                    query = cmd.query,
+                )
+            )
+        }
+    }
+
+    override fun updateSpecies(cmd: Cmd.UpdateSpecies) {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                database.plateauDatabaseQueries.updateSpecies(
+                    name = cmd.name,
+                    family = cmd.family,
+                    common_name = cmd.commonName,
+                    target_pot_type = cmd.targetPotType,
+                    watering_method = cmd.wateringMethod,
+                    max_interval_days = cmd.maxIntervalDays,
+                    origin = cmd.origin,
+                    source = cmd.source,
+                    id = cmd.id.value,
+                )
+            }
+            loadFilteredSpecies(
+                Cmd.LoadFilteredSpecies(
+                    sort = cmd.sort,
+                    filter = cmd.filter,
+                    query = cmd.query,
+                )
+            )
+        }
+    }
+
+    override fun deleteSpecies(cmd: Cmd.DeleteSpecies) {
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    database.plateauDatabaseQueries.deleteSpeciesById(cmd.id.value)
+                }
+            }.onSuccess {
+                loadFilteredSpecies(
+                    Cmd.LoadFilteredSpecies(
+                        sort = cmd.sort,
+                        filter = cmd.filter,
+                        query = cmd.query,
+                    )
+                )
+            }.onFailure { e ->
+                if (e is CancellationException) throw e
+                emitEffect(ShowMessage(Resource(R.string.error_failed_to_delete_species)))
+            }
         }
     }
 

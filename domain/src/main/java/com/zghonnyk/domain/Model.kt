@@ -23,12 +23,21 @@ value class ActiveDryingPhase(val measurements: List<Measurement>)
 
 data class Species(
     val id: SpeciesId,
-    val latinName: String,
-    val category: String? = null,
-    val droughtToleranceLevel: Int? = null,
-    val wiltingPointMoisturePct: Double? = null,
-    val lightRequirement: String? = null
-)
+    val name: String,
+    val family: String?,
+    val commonName: String?,
+    val soilId: Long?,
+    val soilName: String?,
+    val dryDownPct: Double?,
+    val extraDays: Int?,
+    val targetPotType: String?,
+    val wateringMethod: String?,
+    val maxIntervalDays: Int?,
+    val origin: String,
+    val source: String?,
+) {
+    val latinName: String get() = name
+}
 
 data class Pot(
     val id: PotId,
@@ -149,13 +158,6 @@ data class PlantPeakWeight(
     val speciesName: String?,
     val peakWeight: Double?,
     val totalMeasurements: Long
-)
-
-data class MonthlyStatItem(
-    val monthYear: String,
-    val totalMeasurements: Long,
-    val avgWeightGrams: Double?,
-    val maxWeightRecorded: Double?
 )
 
 data class PlantFacts(
