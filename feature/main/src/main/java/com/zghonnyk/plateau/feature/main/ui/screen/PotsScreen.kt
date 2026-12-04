@@ -145,7 +145,7 @@ fun PotsScreen(
     matchedIds: Set<PlantId>,
     onSearchQueryChange: (String) -> Unit,
     onOpenSpecies: () -> Unit,
-
+    onOpenStats: () -> Unit
     ) {
     val name = rememberTextFieldState(editingPlant?.nameInput ?: "")
 
@@ -183,6 +183,12 @@ fun PotsScreen(
         },
         floatingActionButton = {
             Column() {
+                IconButton(onClick = onOpenStats) {
+                    Icon(
+                        painter = painterResource(R.drawable.analytics),
+                        contentDescription = "Статистика догляду",
+                    )
+                }
                 SmallFloatingActionButton (onOpenSpecies) {
                     Text(stringResource(R.string.species_guide))
                 }

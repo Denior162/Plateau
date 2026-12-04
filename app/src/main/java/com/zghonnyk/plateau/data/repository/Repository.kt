@@ -6,6 +6,7 @@ import app.cash.sqldelight.coroutines.mapToList
 import com.zghonnyk.domain.MonthlyStatItem
 import com.zghonnyk.domain.PlantFilter
 import com.zghonnyk.domain.PlantPeakWeight
+import com.zghonnyk.domain.SpeciesFilter
 import com.zghonnyk.domain.SpeciesMeasurementStats
 import com.zghonnyk.plateau.data.db.Measurements
 import com.zghonnyk.plateau.data.db.PlateauDatabase
@@ -149,6 +150,22 @@ fun observeSpecies(database: PlateauDatabase) =
 fun observeAllWatering(database: PlateauDatabase): Flow<List<Watering_sessions>> =
     database.plateauDatabaseQueries.selectAllWatering().asFlow().mapToList(Dispatchers.IO)
 
+fun observeFilteredSpecies(
+    db: PlateauDatabase,
+    filter: SpeciesFilter,
+    sortBy: String,
+) = db.plateauDatabaseQueries
+    .selectSpeciesFiltered(
+        filterByPotType = if (filter.potTypes.isEmpty()) 0L else 1L,
+        potTypes = filter.potTypes,
+        filterByWatering = if (filter.wateringMethods.isEmpty()) 0L else 1L,
+        wateringMethods = filter.wateringMethods,
+        minIntervalDays = filter.minIntervalDays?.toLong(),
+        maxIntervalDays = filter.maxIntervalDays?.toLong(),
+        sortBy = sortBy,
+    )
+    .asFlow()
+    .mapToList(Dispatchers.IO)
 fun insertNewWatering(
     database: PlateauDatabase,
     plantId: Long,

@@ -16,6 +16,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.zghonnyk.domain.PhotoSource
 import com.zghonnyk.domain.PlantId
+import com.zghonnyk.domain.PotType
+import com.zghonnyk.domain.WateringMethod
 import com.zghonnyk.domain.state.PendingDelete
 import com.zghonnyk.domain.state.PlantIntent
 import com.zghonnyk.domain.state.PlantIntent.Creating.AddPhoto
@@ -147,13 +149,8 @@ private fun ActiveHost(
             )
 
             is PlantState.Species -> {
-                val potTypeOptions = remember {
-                    listOf("classic", "cachepot", "self_watering", "technical")
-                }
-                val wateringMethodOptions = remember {
-                    listOf("root", "drip", "overhead", "subsurface", "auto")
-                }
-
+                val potTypeOptions = remember { PotType.entries.map { it.dbValue } }
+                val wateringMethodOptions = remember { WateringMethod.entries.map { it.dbValue } }
                 SpeciesScreen(
                     speciesList = screen.species,
                     sort = screen.sort,
@@ -352,6 +349,7 @@ private fun OverviewHost(
     onAddPhoto = { id, uri -> onIntent(PlantIntent.Overview.AddPhoto(id, uri.toPhotoSource())) },
     matchedIds = matchedIds,
     onOpenSpecies = { onIntent(PlantIntent.Overview.OpenSpecies) },
+    onOpenStats = { onIntent(PlantIntent.Overview.OpenStats) },
     onSearchQueryChange = { query -> onIntent(PlantIntent.Overview.ChangeSearch(query)) },
 )
 

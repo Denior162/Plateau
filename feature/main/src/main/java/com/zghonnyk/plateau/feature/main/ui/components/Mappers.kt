@@ -7,6 +7,8 @@ import com.zghonnyk.domain.DryingConfig
 import com.zghonnyk.domain.DryingForecast
 import com.zghonnyk.domain.Measurement
 import com.zghonnyk.domain.PlantFacts
+import com.zghonnyk.domain.PotType
+import com.zghonnyk.domain.WateringMethod
 import com.zghonnyk.domain.daysUntilPlateauAt
 import com.zghonnyk.domain.predictWeight
 import com.zghonnyk.domain.withRates
@@ -60,3 +62,26 @@ fun PlantFacts.toUi(now: Instant, epsilon: Double, zoneId: ZoneId, config: Dryin
     timeline = timeline,
     plantPhoto = plantPhoto,
 )
+
+@Composable
+fun PotType.displayLabel(): String {
+    val resId = when (this) {
+        PotType.CLASSIC -> R.string.pot_type_classic
+        PotType.CACHEPOT -> R.string.pot_type_cachepot
+        PotType.SELF_WATERING -> R.string.pot_type_self_watering
+        PotType.TECHNICAL -> R.string.pot_type_technical
+    }
+    return stringResource(resId)
+}
+
+@Composable
+fun WateringMethod.displayLabel(): String {
+    val resId = when (this) {
+        WateringMethod.ROOT -> R.string.watering_method_root
+        WateringMethod.DRIP -> R.string.watering_method_drip
+        WateringMethod.OVERHEAD -> R.string.watering_method_overhead
+        WateringMethod.SUBSURFACE -> R.string.watering_method_subsurface
+        WateringMethod.AUTO -> R.string.watering_method_auto
+    }
+    return stringResource(resId)
+}

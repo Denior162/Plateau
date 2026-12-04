@@ -160,9 +160,13 @@ private fun updateSpecies(state: S.Active, i: I.SpeciesIntent): Next = when (i) 
     is I.SpeciesIntent.ChangeMaxInterval -> on<FilteringSpecies>(state) { s ->
         just(s.copy(draft = s.draft.copy(maxIntervalDays = i.value)))
     }
-
     I.SpeciesIntent.ClearFilter -> on<FilteringSpecies>(state) { s ->
-        just(s.copy(draft = SpeciesFilter.EMPTY))
+        val updatedParent = s.parent.copy(filter = SpeciesFilter.EMPTY)
+        updatedParent emit LoadFilteredSpecies(
+            sort = updatedParent.sort,
+            filter = updatedParent.filter,
+            query = updatedParent.searchQuery,
+        )
     }
     is I.SpeciesIntent.MatchedIdsLoaded -> on<Species>(state) { s ->
         just(s.copy(matchedIds = i.ids))

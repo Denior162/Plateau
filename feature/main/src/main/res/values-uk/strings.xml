@@ -108,6 +108,16 @@
     <string name="species_id_format">ID: %1$s</string>
     <string name="error_failed_to_delete_species">Не вдалося видалити вид</string>
     <string name="error_failed_to_save_species">Не вдалося зберегти вид</string>
+    <string name="pot_type_classic">Класичний</string>
+    <string name="pot_type_cachepot">Кашпо</string>
+    <string name="pot_type_self_watering">Автополив</string>
+    <string name="pot_type_technical">Технічний</string>
+
+    <string name="watering_method_root">Кореневий</string>
+    <string name="watering_method_drip">Крапельний</string>
+    <string name="watering_method_overhead">Зверху</string>
+    <string name="watering_method_subsurface">Нижній</string>
+    <string name="watering_method_auto">Автоматичний</string>
     <!-- ViewModel -->
     <string name="error_cannot_open_file">Не вдалося відкрити файл</string>
     <string name="export_ready">Експорт готовий</string>

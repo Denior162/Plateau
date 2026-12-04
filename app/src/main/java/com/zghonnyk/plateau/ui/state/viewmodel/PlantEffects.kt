@@ -16,6 +16,7 @@ import com.zghonnyk.domain.Noise
 import com.zghonnyk.domain.PlantFacts
 import com.zghonnyk.domain.PlantFilter
 import com.zghonnyk.domain.PlantId
+import com.zghonnyk.domain.Species
 import com.zghonnyk.domain.SpeciesId
 import com.zghonnyk.domain.SpeciesStatItem
 import com.zghonnyk.domain.Tare
@@ -356,44 +357,57 @@ class PlantEffectsImpl(
     override fun loadFilteredSpecies(cmd: Cmd.LoadFilteredSpecies) {
         scope.launch {
             val (sortedList, matchedIds) = withContext(Dispatchers.IO) {
-                val all = fetchAllSpecies(database).map { it.toDomain() }
+                val queries = database.plateauDatabaseQueries
                 val q = cmd.query.trim()
+
                 val matched: Set<SpeciesId> = if (q.isEmpty()) {
                     emptySet()
                 } else {
-                    all.filter { s ->
-                        s.name.contains(q, ignoreCase = true) ||
-                                s.commonName?.contains(q, ignoreCase = true) == true ||
-                                s.family?.contains(q, ignoreCase = true) == true
-                    }.mapTo(linkedSetOf()) { it.id }
+                    queries.searchSpeciesIds(query = q)
+                        .executeAsList()
+                        .mapTo(linkedSetOf()) { SpeciesId(it) }
                 }
 
-                val minDays = cmd.filter.minIntervalDays
-                val maxDays = cmd.filter.maxIntervalDays
-
-                val filtered = all.filter { s ->
-                    val interval = s.maxIntervalDays
-                    val potOk = cmd.filter.potTypes.isEmpty() ||
-                            (s.targetPotType != null && s.targetPotType in cmd.filter.potTypes)
-                    val waterOk = cmd.filter.wateringMethods.isEmpty() ||
-                            (s.wateringMethod != null && s.wateringMethod in cmd.filter.wateringMethods)
-                    val minOk = minDays == null || (interval != null && interval >= minDays)
-                    val maxOk = maxDays == null || (interval != null && interval <= maxDays)
-                    potOk && waterOk && minOk && maxOk
+                val sortKey = when (cmd.sort) {
+                    SpeciesSort.NAME_ASC -> "NAME_ASC"
+                    SpeciesSort.NAME_DESC -> "NAME_DESC"
+                    SpeciesSort.INTERVAL_ASC -> "INTERVAL_ASC"
+                    SpeciesSort.INTERVAL_DESC -> "INTERVAL_DESC"
                 }
 
-                val sorted = when (cmd.sort) {
-                    SpeciesSort.NAME_ASC -> filtered.sortedBy { it.name.lowercase() }
-                    SpeciesSort.NAME_DESC -> filtered.sortedByDescending { it.name.lowercase() }
-                    SpeciesSort.INTERVAL_ASC -> filtered.sortedBy { it.maxIntervalDays ?: Int.MAX_VALUE }
-                    SpeciesSort.INTERVAL_DESC -> filtered.sortedByDescending { it.maxIntervalDays ?: -1 }
+                val filtered = queries.selectSpeciesFiltered(
+                    filterByPotType = if (cmd.filter.potTypes.isEmpty()) 0L else 1L,
+                    potTypes = cmd.filter.potTypes,
+                    filterByWatering = if (cmd.filter.wateringMethods.isEmpty()) 0L else 1L,
+                    wateringMethods = cmd.filter.wateringMethods,
+                    minIntervalDays = cmd.filter.minIntervalDays?.toLong(),
+                    maxIntervalDays = cmd.filter.maxIntervalDays?.toLong(),
+                    sortBy = sortKey,
+                ).executeAsList().map { row ->
+                    Species(
+                        id = SpeciesId(row.id),
+                        name = row.name,
+                        family = row.family,
+                        commonName = row.common_name,
+                        targetPotType = row.target_pot_type,
+                        wateringMethod = row.watering_method,
+                        maxIntervalDays = row.max_interval_days?.toInt(),
+                        origin = row.origin,
+                        source = row.source,
+                        soilId = row.soil_id,
+                        soilName = row.soil_name,
+                        dryDownPct = row.dry_down_pct,
+                        extraDays = row.extra_days?.toInt(),
+                        )
                 }
-                sorted to matched
+
+                filtered to matched
             }
             dispatch(PlantIntent.Loaded.Species(sortedList))
             dispatch(PlantIntent.SpeciesIntent.MatchedIdsLoaded(matchedIds))
         }
     }
+
     override fun loadSpecies(cmd: Cmd.LoadSpecies) {
         scope.launch {
             dispatch(PlantIntent.Loaded.Species(loadSpecies()))
@@ -403,7 +417,15 @@ class PlantEffectsImpl(
     override fun loadStats(cmd: Cmd.LoadStats) {
         scope.launch {
             val stats = withContext(Dispatchers.IO) {
+
                 val queries = database.plateauDatabaseQueries
+                val hourlyDistribution = queries.getHourlyWeighingDistribution()
+                    .executeAsList()
+                    .map { it.toDomain() }
+
+                val plantPeakHours = queries.getPeakWeighingHourPerPlant()
+                    .executeAsList()
+                    .map { it.toDomain() }
                 val overview = queries.getWateringAndWeightOverview().executeAsOne()
                 val speciesStats = queries.getSpeciesMeasurementStats().executeAsList().map { row ->
                     SpeciesStatItem(
@@ -431,6 +453,8 @@ class PlantEffectsImpl(
                     speciesStats = speciesStats,
                     monthlyStats = monthlyStats,
                     medianEvaporationPerDay = medianEvaporation,
+                    hourlyWeighingStat = hourlyDistribution,
+                    plantPeakWeighingHourStat = plantPeakHours,
                 )
             }
             dispatch(PlantIntent.Stats.StatsLoaded(stats))

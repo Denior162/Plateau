@@ -109,6 +109,16 @@
     <string name="species_id_format">ID: %1$s</string>
     <string name="error_failed_to_delete_species">Couldn\u0027t delete species</string>
     <string name="error_failed_to_save_species">Couldn\u0027t save species</string>
+    <string name="pot_type_classic">Classic</string>
+    <string name="pot_type_cachepot">Cachepot</string>
+    <string name="pot_type_self_watering">Self-watering</string>
+    <string name="pot_type_technical">Nursery pot</string>
+
+    <string name="watering_method_root">Root watering</string>
+    <string name="watering_method_drip">Drip</string>
+    <string name="watering_method_overhead">Overhead</string>
+    <string name="watering_method_subsurface">Bottom watering</string>
+    <string name="watering_method_auto">Automatic</string>
     <!-- ViewModel -->
     <string name="error_cannot_open_file">Failed to open file</string>
     <string name="export_ready">Export ready</string>

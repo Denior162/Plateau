@@ -1,24 +1,28 @@
 package com.zghonnyk.plateau.data
 
+import com.zghonnyk.domain.HourlyWeighingStat
 import com.zghonnyk.domain.Measurement
 import com.zghonnyk.domain.MeasurementId
 import com.zghonnyk.domain.MonthlyStatItem
 import com.zghonnyk.domain.Plant
 import com.zghonnyk.domain.PlantId
+import com.zghonnyk.domain.PlantPeakWeighingHourStat
 import com.zghonnyk.domain.PlantPeakWeight
+import com.zghonnyk.domain.Species
 import com.zghonnyk.domain.SpeciesId
 import com.zghonnyk.domain.SpeciesMeasurementStats
 import com.zghonnyk.domain.state.PlantSort
 import com.zghonnyk.domain.state.SortDirection
+import com.zghonnyk.plateau.data.db.GetHourlyWeighingDistribution
 import com.zghonnyk.plateau.data.db.GetMonthlyMeasurementStats
+import com.zghonnyk.plateau.data.db.GetPeakWeighingHourPerPlant
 import com.zghonnyk.plateau.data.db.GetPlantsWithMinPeakWeight
 import com.zghonnyk.plateau.data.db.GetSpeciesMeasurementStats
 import com.zghonnyk.plateau.data.db.Measurements
 import com.zghonnyk.plateau.data.db.SelectAllPlantsWithSpecies
-import com.zghonnyk.plateau.data.db.Species
 import java.time.Instant
 
-fun Species.toDomain() = com.zghonnyk.domain.Species(
+fun com.zghonnyk.plateau.data.db.Species.toDomain() = Species(
     id = SpeciesId(id),
     name = name,
     family = family,
@@ -80,3 +84,17 @@ fun PlantSort.toSqlKey(): String = when (this) {
     is PlantSort.ByLastWeighed -> if (direction == SortDirection.Asc) "weighed_asc" else "weighed_desc"
     is PlantSort.ByWeightingInterval -> "default"
 }
+
+fun GetHourlyWeighingDistribution.toDomain(): HourlyWeighingStat = HourlyWeighingStat(
+    hourOfDay = hour_of_day.toInt(),
+    measurementsCount = measurements_count,
+    avgWeightGrams = avg_weight_grams ?: 0.0,
+)
+
+fun GetPeakWeighingHourPerPlant.toDomain(): PlantPeakWeighingHourStat = PlantPeakWeighingHourStat(
+    plantId = plant_id,
+    plantName = plant_name,
+    peakHour = peak_hour.toInt(),
+    peakHourCount = peak_hour_count,
+    totalMeasurements = (total_measurements as? Number)?.toLong() ?: 0L,
+)

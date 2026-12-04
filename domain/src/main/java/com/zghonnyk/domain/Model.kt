@@ -195,3 +195,26 @@ sealed interface SpeciesSelection {
     data object Unknown : SpeciesSelection
     data class Selected(val species: Species) : SpeciesSelection
 }
+
+enum class PotType(val dbValue: String) {
+    CLASSIC("classic"),
+    CACHEPOT("cachepot"),
+    SELF_WATERING("self_watering"),
+    TECHNICAL("technical");
+
+    companion object {
+        fun fromDb(value: String?): PotType? = entries.find { it.dbValue == value }
+    }
+}
+
+enum class WateringMethod(val dbValue: String) {
+    ROOT("root"),
+    DRIP("drip"),
+    OVERHEAD("overhead"),
+    SUBSURFACE("subsurface"),
+    AUTO("auto");
+
+    companion object {
+        fun fromDb(value: String?): WateringMethod? = entries.find { it.dbValue == value }
+    }
+}

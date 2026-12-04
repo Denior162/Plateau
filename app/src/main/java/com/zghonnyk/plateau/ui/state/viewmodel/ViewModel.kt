@@ -130,6 +130,29 @@ class PlantsViewModel(
                     }
                 }
         }
+        viewModelScope.launch {
+            _uiState
+                .map { state: PlantState ->
+                    val active = state as? PlantState.Active
+                    val speciesScreen = generateSequence<PlantState.Active>(active) { it.parent }
+                        .filterIsInstance<PlantState.Species>()
+                        .firstOrNull()
+                    speciesScreen?.let { Triple(it.sort, it.filter, it.searchQuery) }
+                }
+                .distinctUntilChanged()
+                .collect { params ->
+                    if (params != null) {
+                        val (sort, filter, query) = params
+                        effects.loadFilteredSpecies(
+                            Cmd.LoadFilteredSpecies(
+                                sort = sort,
+                                filter = filter,
+                                query = query,
+                            )
+                        )
+                    }
+                }
+        }
     }
 
     private fun dispatch(intent: PlantIntent) {

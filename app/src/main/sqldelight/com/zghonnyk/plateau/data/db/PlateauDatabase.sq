@@ -535,3 +535,54 @@ SELECT
     (SELECT MIN(weight_grams) FROM measurements WHERE excluded = 0) AS min_weight_grams,
     (SELECT MAX(weight_grams) FROM measurements WHERE excluded = 0) AS max_weight_grams;
 
+getHourlyWeighingDistribution:
+SELECT
+    CAST(strftime('%H', timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) AS hour_of_day,
+    COUNT(*) AS measurements_count,
+    ROUND(AVG(weight_grams), 1) AS avg_weight_grams
+FROM measurements
+GROUP BY hour_of_day
+ORDER BY measurements_count DESC, hour_of_day ASC;
+
+getPeakWeighingHourPerPlant:
+WITH hourly_per_plant AS (
+    SELECT
+        m.plant_id,
+        p.name AS plant_name,
+        CAST(strftime('%H', m.timestamp / 1000, 'unixepoch', 'localtime') AS INTEGER) AS hour_of_day,
+        COUNT(*) AS hour_count
+    FROM measurements m
+    JOIN plants p ON p.id = m.plant_id
+    GROUP BY m.plant_id, hour_of_day
+),
+ranked AS (
+    SELECT
+        plant_id,
+        plant_name,
+        hour_of_day,
+        hour_count,
+        SUM(hour_count) OVER (PARTITION BY plant_id) AS total_measurements,
+        ROW_NUMBER() OVER (PARTITION BY plant_id ORDER BY hour_count DESC, hour_of_day ASC) AS rn
+    FROM hourly_per_plant
+)
+SELECT
+    plant_id,
+    plant_name,
+    hour_of_day AS peak_hour,
+    hour_count AS peak_hour_count,
+    total_measurements
+FROM ranked
+WHERE rn = 1
+ORDER BY total_measurements DESC, plant_name ASC;
+
+selectDistinctPotTypes:
+SELECT DISTINCT target_pot_type
+FROM species
+WHERE target_pot_type IS NOT NULL AND trim(target_pot_type) != ''
+ORDER BY target_pot_type ASC;
+
+selectDistinctWateringMethods:
+SELECT DISTINCT watering_method
+FROM species
+WHERE watering_method IS NOT NULL AND trim(watering_method) != ''
+ORDER BY watering_method ASC;
