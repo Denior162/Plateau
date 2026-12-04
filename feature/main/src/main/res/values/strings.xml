@@ -119,6 +119,8 @@
     <string name="watering_method_overhead">Overhead</string>
     <string name="watering_method_subsurface">Bottom watering</string>
     <string name="watering_method_auto">Automatic</string>
+    <string name="species_origin_curated">Curated</string>
+    <string name="species_origin_user">User-defined</string>
     <!-- ViewModel -->
     <string name="error_cannot_open_file">Failed to open file</string>
     <string name="export_ready">Export ready</string>
@@ -133,4 +135,47 @@
     <string name="days_plateau_not_visible">Plateau is not visible yet</string>
     <string name="drying_constant_rate">Dries evenly: %1$.1f g/d</string>
     <string name="species_guide">Species guide</string>
+=    <string name="report_generate_button">Generate report (PDF)</string>
+    <string name="report_title">Plant Care History</string>
+    <string name="report_generated_at">Generated on: %1$s</string>
+    <string name="report_share_chooser_title">Plant Care Report</string>
+    <string name="report_generation_error">Failed to generate PDF report</string>
+    <string name="report_unknown_value">Not specified</string>
+    <string name="report_no_data">No data available</string>
+    <string name="report_page_footer">Page %1$d</string>
+
+    <string name="report_field_plant">Plant:</string>
+    <string name="report_field_species">Species:</string>
+    <string name="report_field_family">Family:</string>
+    <string name="report_field_room">Room:</string>
+    <string name="report_field_acquired">Acquired on:</string>
+    <string name="report_field_pot">Current pot:</string>
+    <string name="report_field_soil">Soil type:</string>
+    <string name="report_field_notes">Notes:</string>
+
+    <string name="report_section_summary">All-Time Summary</string>
+    <string name="report_summary_weight_fmt">Weighings (%1$d): min %2$s %5$s, max %3$s %5$s, avg %4$s %5$s</string>
+    <string name="report_summary_water_fmt">Waterings (%1$d): total %2$s %4$s, avg volume %3$s %4$s</string>
+    <string name="report_summary_events_fmt">Repottings: %1$d | Mass removals: %2$d</string>
+
+    <string name="report_section_timeline">Care Event Timeline</string>
+    <string name="report_col_date">Date &amp; Time</string>
+    <string name="report_col_event">Event</string>
+    <string name="report_col_details">Details</string>
+
+    <string name="report_event_measurement">Weighing</string>
+    <string name="report_measurement_excluded">excluded</string>
+    <string name="report_event_watering">Watering</string>
+    <string name="report_watering_no_volume">Volume not specified</string>
+    <string name="report_event_repotting">Repotting</string>
+    <string name="report_repotting_pot">Pot</string>
+    <string name="report_repotting_soil">Soil</string>
+    <string name="report_event_removal">Mass removal</string>
+    <string name="removal_type_pruning">Pruning</string>
+    <string name="removal_type_harvest">Harvest</string>
+
+    <string name="report_section_photos">Plant Photo Timeline</string>
+    <string name="unit_grams">g</string>
+    <string name="unit_ml">ml</string>
+    <string name="write_plant_name_there">Write plant name there</string>
 </resources>

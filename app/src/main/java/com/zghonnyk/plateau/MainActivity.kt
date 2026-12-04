@@ -2,6 +2,7 @@ package com.zghonnyk.plateau
 
 import android.content.ClipData
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -60,6 +61,34 @@ private fun PlantEffects(viewModel: PlantsViewModel, context: Context) {
                     effect.text.asString(context),
                     Toast.LENGTH_SHORT,
                 ).show()
+
+                is PlantsViewModel.PlantEffect.OpenOrSharePdf -> {
+                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(effect.uri, "application/pdf")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "application/pdf"
+                        putExtra(Intent.EXTRA_STREAM, effect.uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    val chooser = Intent.createChooser(
+                        viewIntent,
+                        context.getString(R.string.report_share_chooser_title)
+                    ).apply {
+                        putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(shareIntent))
+                    }
+                    try {
+                        context.startActivity(chooser)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        context.startActivity(
+                            Intent.createChooser(
+                                shareIntent,
+                                context.getString(R.string.report_share_chooser_title)
+                            )
+                        )
+                    }
+                }
             }
         }
     }

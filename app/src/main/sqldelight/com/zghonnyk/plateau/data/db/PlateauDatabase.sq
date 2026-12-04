@@ -248,7 +248,7 @@ INSERT INTO soil_types(name, acidity_ph, components_description)
 VALUES (?, ?, ?);
 
 selectAllSoilTypes:
-SELECT name, id FROM soil_types;
+SELECT id, name FROM soil_types ORDER BY name ASC;
 
 selectAllRooms:
 SELECT name, id FROM rooms;
@@ -275,6 +275,7 @@ UPDATE species
 SET name = ?,
     family = ?,
     common_name = ?,
+    soil_id = ?,
     target_pot_type = ?,
     watering_method = ?,
     max_interval_days = ?,
@@ -586,3 +587,103 @@ SELECT DISTINCT watering_method
 FROM species
 WHERE watering_method IS NOT NULL AND trim(watering_method) != ''
 ORDER BY watering_method ASC;
+
+selectPlantReportSummary:
+SELECT
+    p.id,
+    p.name AS plant_name,
+    p.acquisition_date,
+    p.archived_at,
+    p.notes AS plant_notes,
+    s.name AS species_latin,
+    s.common_name AS species_common,
+    s.family AS species_family,
+    r.name AS room_name,
+    po.name AS current_pot_name,
+    po.empty_mass_grams AS current_pot_mass,
+    COALESCE(rp_soil.name, sp_soil.name) AS current_soil_name,
+    (SELECT COUNT(*) FROM measurements m WHERE m.plant_id = p.id AND m.excluded = 0) AS measurements_count,
+    (SELECT ROUND(MIN(m.weight_grams), 1) FROM measurements m WHERE m.plant_id = p.id AND m.excluded = 0) AS min_weight_grams,
+    (SELECT ROUND(MAX(m.weight_grams), 1) FROM measurements m WHERE m.plant_id = p.id AND m.excluded = 0) AS max_weight_grams,
+    (SELECT ROUND(AVG(m.weight_grams), 1) FROM measurements m WHERE m.plant_id = p.id AND m.excluded = 0) AS avg_weight_grams,
+    (SELECT COUNT(*) FROM watering_sessions w WHERE w.plant_id = p.id) AS waterings_count,
+    (SELECT ROUND(COALESCE(SUM(w.water_volume_ml), 0.0), 1) FROM watering_sessions w WHERE w.plant_id = p.id) AS total_water_ml,
+    (SELECT ROUND(AVG(w.water_volume_ml), 1) FROM watering_sessions w WHERE w.plant_id = p.id) AS avg_water_ml,
+    (SELECT COUNT(*) FROM repotting_events rp WHERE rp.plant_id = p.id) AS repottings_count,
+    (SELECT COUNT(*) FROM mass_removal_events mr WHERE mr.plant_id = p.id) AS removals_count
+FROM plants p
+LEFT JOIN species s ON s.id = p.species_id
+LEFT JOIN soil_types sp_soil ON sp_soil.id = s.soil_id
+LEFT JOIN rooms r ON r.id = p.room_id
+LEFT JOIN repotting_events last_rp ON last_rp.id = (
+    SELECT y.id FROM repotting_events y
+    WHERE y.plant_id = p.id
+    ORDER BY y.timestamp DESC LIMIT 1
+)
+LEFT JOIN pots po ON po.id = last_rp.pot_id
+LEFT JOIN soil_types rp_soil ON rp_soil.id = last_rp.soil_id
+WHERE p.id = :plantId;
+
+selectPlantCareTimeline:
+SELECT
+    event_timestamp,
+    event_kind,
+    primary_value,
+    secondary_value,
+    note
+FROM (
+    SELECT
+        m.timestamp AS event_timestamp,
+        'measurement' AS event_kind,
+        CAST(m.weight_grams AS TEXT) AS primary_value,
+        CASE WHEN m.excluded = 1 THEN 'excluded' ELSE '' END AS secondary_value,
+        '' AS note
+    FROM measurements m
+    WHERE m.plant_id = :plantId
+
+    UNION ALL
+
+    SELECT
+        w.timestamp AS event_timestamp,
+        'watering' AS event_kind,
+        CAST(COALESCE(w.water_volume_ml, 0.0) AS TEXT) AS primary_value,
+        CAST(COALESCE(w.weigh_after_minutes, 0) AS TEXT) AS secondary_value,
+        '' AS note
+    FROM watering_sessions w
+    WHERE w.plant_id = :plantId
+
+    UNION ALL
+
+    SELECT
+        rp.timestamp AS event_timestamp,
+        'repotting' AS event_kind,
+        COALESCE(pt.name, '') AS primary_value,
+        COALESCE(st.name, '') AS secondary_value,
+        COALESCE(rp.reason, '') AS note
+    FROM repotting_events rp
+    LEFT JOIN pots pt ON pt.id = rp.pot_id
+    LEFT JOIN soil_types st ON st.id = rp.soil_id
+    WHERE rp.plant_id = :plantId
+
+    UNION ALL
+
+    SELECT
+        mr.timestamp AS event_timestamp,
+        'mass_removal' AS event_kind,
+        CAST(COALESCE(mr.removed_grams, 0.0) AS TEXT) AS primary_value,
+        mr.event_type AS secondary_value,
+        COALESCE(mr.notes, '') AS note
+    FROM mass_removal_events mr
+    WHERE mr.plant_id = :plantId
+)
+ORDER BY event_timestamp ASC;
+
+selectPlantReportPhotos:
+SELECT
+    id,
+    timestamp,
+    file_path,
+    caption
+FROM plant_photos
+WHERE plant_id = :plantId
+ORDER BY timestamp ASC;

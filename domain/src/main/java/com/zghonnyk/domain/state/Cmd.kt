@@ -92,6 +92,7 @@ sealed interface Cmd {
         val family: String?,
         val commonName: String?,
         val targetPotType: String?,
+        val soilId: Long?,
         val wateringMethod: String?,
         val maxIntervalDays: Long?,
         val origin: String,
@@ -107,6 +108,7 @@ sealed interface Cmd {
         val family: String?,
         val commonName: String?,
         val targetPotType: String?,
+        val soilId: Long?,
         val wateringMethod: String?,
         val maxIntervalDays: Long?,
         val origin: String,
@@ -123,6 +125,7 @@ sealed interface Cmd {
         val query: String,
     ) : Cmd
 
+    data class GeneratePlantPdfReport(val plantId: PlantId) : Cmd
     data object LoadStats : Cmd
 }
 

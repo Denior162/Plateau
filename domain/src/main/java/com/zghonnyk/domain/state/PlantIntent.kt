@@ -6,6 +6,7 @@ import com.zghonnyk.domain.Measurement
 import com.zghonnyk.domain.MeasurementId
 import com.zghonnyk.domain.PhotoSource
 import com.zghonnyk.domain.PlantId
+import com.zghonnyk.domain.SoilType
 import com.zghonnyk.domain.SpeciesId
 import com.zghonnyk.domain.SpeciesSelection
 import com.zghonnyk.domain.Watering
@@ -26,7 +27,7 @@ sealed interface PlantIntent {
         data class MeasurementHistory(val plantId: PlantId, val elements: List<Measurement>) : Loaded
 
         data class WateringHistory(val plantId: PlantId, val elements: List<Watering>) : Loaded
-
+        data class SoilTypes(val soilTypes: List<SoilType>) : Loaded
         data class CreatingSpecies(val species: List<DomainSpecies>) : Loaded
     }
 
@@ -73,7 +74,7 @@ sealed interface PlantIntent {
         data object GoLeft : Details
         data object GoRight : Details
         data class CopyMonth(val month: YearMonth) : Details
-
+        data class ExportPlantReport(val plantId: PlantId) : Details
         data object OpenPruning : Details
         data object OpenRepottingDialog : Details
         data object OpenAddMeasurement : Details
@@ -164,6 +165,7 @@ sealed interface PlantIntent {
 
     sealed interface SpeciesIntent : PlantIntent {
         data class ChangeSearch(val query: String) : SpeciesIntent
+        data class ChangeSoilId(val value: Long?) : SpeciesIntent
         data class ChangeSort(val sort: SpeciesSort) : SpeciesIntent
         data object OpenFilter : SpeciesIntent
         data class TogglePotType(val potType: String) : SpeciesIntent

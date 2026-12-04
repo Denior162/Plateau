@@ -1,5 +1,6 @@
 package com.zghonnyk.plateau.feature.main.ui.screen
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,15 +37,37 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import com.zghonnyk.domain.PotType
+import com.zghonnyk.domain.SoilType
 import com.zghonnyk.domain.Species
 import com.zghonnyk.domain.SpeciesFilter
 import com.zghonnyk.domain.SpeciesId
+import com.zghonnyk.domain.SpeciesOrigin
+import com.zghonnyk.domain.WateringMethod
 import com.zghonnyk.domain.state.SpeciesSort
 import com.zghonnyk.plateau.feature.main.R
+import com.zghonnyk.plateau.feature.main.ui.components.displayLabel
+
+private val LATIN_LETTER_REGEX = Regex("[A-Za-z]")
+
+private fun sanitizeLatinSpeciesName(raw: String): String =
+    raw.filter { it in 'A'..'Z' || it in 'a'..'z' || it == ' ' || it == '-' || it == '.' || it == '\'' }
+        .replace(Regex("\\s{2,}"), " ").trimStart()
+
+private fun sanitizeLatinFamily(raw: String): String =
+    raw.filter { it in 'A'..'Z' || it in 'a'..'z' }
 
 @Composable
 fun SpeciesScreen(
@@ -62,6 +85,15 @@ fun SpeciesScreen(
     onBack: () -> Unit,
 ) {
     var pendingDelete by remember { mutableStateOf<Species?>(null) }
+
+    val hasQuery = searchQuery.isNotBlank()
+    val displayedSpecies = remember(speciesList, matchedIds, hasQuery) {
+        if (!hasQuery) {
+            speciesList
+        } else {
+            speciesList.sortedByDescending { it.id in matchedIds }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -100,8 +132,17 @@ fun SpeciesScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchQueryChange,
-                label = { Text("Пошук виду (назва, родина)") },
+                label = { Text("Пошук виду (назва, побутова, родина)") },
                 singleLine = true,
+                trailingIcon = if (hasQuery) {
+                    {
+                        TextButton(onClick = { onSearchQueryChange("") }) {
+                            Text("✕")
+                        }
+                    }
+                } else {
+                    null
+                },
                 modifier = Modifier.fillMaxWidth(),
             )
             SpeciesSortBar(
@@ -112,10 +153,11 @@ fun SpeciesScreen(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(speciesList, key = { it.id.value }) { species ->
+                items(displayedSpecies, key = { it.id.value }) { species ->
                     SpeciesCard(
                         species = species,
-                        isHighlighted = searchQuery.isNotBlank() && species.id in matchedIds,
+                        searchQuery = searchQuery,
+                        isHighlighted = hasQuery && species.id in matchedIds,
                         onEdit = { onEditSpecies(species) },
                         onRequestDelete = { pendingDelete = species },
                     )
@@ -151,6 +193,7 @@ fun SpeciesScreen(
 @Composable
 private fun SpeciesCard(
     species: Species,
+    searchQuery: String,
     isHighlighted: Boolean,
     onEdit: () -> Unit,
     onRequestDelete: () -> Unit,
@@ -170,9 +213,11 @@ private fun SpeciesCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            HighlightedText(
                 text = species.name,
+                query = searchQuery,
                 style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.weight(1f, fill = false),
             )
             Text(
                 text = stringResource(R.string.species_id_format, species.id.value),
@@ -180,16 +225,30 @@ private fun SpeciesCard(
             )
         }
         species.commonName?.let {
-            Text(text = it, style = MaterialTheme.typography.bodyMedium)
+            HighlightedText(
+                text = it,
+                query = searchQuery,
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
         species.family?.let {
-            Text(text = "Родина: $it", style = MaterialTheme.typography.bodySmall)
+            HighlightedText(
+                text = it,
+                query = searchQuery,
+                style = MaterialTheme.typography.bodySmall,
+                prefix = "Родина: ",
+            )
         }
-        species.targetPotType?.let {
-            Text(text = "Горщик: $it", style = MaterialTheme.typography.bodySmall)
+        species.soilName?.let {
+            Text(text = "Ґрунт: $it", style = MaterialTheme.typography.bodySmall)
         }
-        species.wateringMethod?.let {
-            Text(text = "Полив: $it", style = MaterialTheme.typography.bodySmall)
+        species.targetPotType?.let { raw ->
+            val label = PotType.fromDb(raw)?.displayLabel() ?: raw
+            Text(text = "Горщик: $label", style = MaterialTheme.typography.bodySmall)
+        }
+        species.wateringMethod?.let { raw ->
+            val label = WateringMethod.fromDb(raw)?.displayLabel() ?: raw
+            Text(text = "Полив: $label", style = MaterialTheme.typography.bodySmall)
         }
         species.maxIntervalDays?.let {
             Text(
@@ -208,6 +267,72 @@ private fun SpeciesCard(
                 Text("Видалити")
             }
         }
+    }
+}
+
+@Composable
+private fun HighlightedText(
+    text: String,
+    query: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    prefix: String = "",
+    highlightColor: Color = MaterialTheme.colorScheme.tertiaryContainer,
+) {
+    val annotated = remember(text, query, prefix, highlightColor) {
+        buildHighlightedString(
+            text = text,
+            query = query,
+            prefix = prefix,
+            highlightColor = highlightColor,
+        )
+    }
+    Text(
+        text = annotated,
+        style = style,
+        modifier = modifier,
+    )
+}
+
+private fun buildHighlightedString(
+    text: String,
+    query: String,
+    prefix: String = "",
+    highlightColor: Color,
+): AnnotatedString = buildAnnotatedString {
+    if (prefix.isNotEmpty()) {
+        append(prefix)
+    }
+    val trimmedQuery = query.trim()
+    if (trimmedQuery.isEmpty() || text.isEmpty()) {
+        append(text)
+        return@buildAnnotatedString
+    }
+
+    var searchStart = 0
+    while (searchStart < text.length) {
+        val matchIndex = text.indexOf(
+            string = trimmedQuery,
+            startIndex = searchStart,
+            ignoreCase = true,
+        )
+        if (matchIndex < 0) {
+            append(text.substring(searchStart))
+            break
+        }
+        if (matchIndex > searchStart) {
+            append(text.substring(searchStart, matchIndex))
+        }
+        val matchEnd = matchIndex + trimmedQuery.length
+        withStyle(
+            style = SpanStyle(
+                fontWeight = FontWeight.Bold,
+                background = highlightColor,
+            )
+        ) {
+            append(text.substring(matchIndex, matchEnd))
+        }
+        searchStart = matchEnd
     }
 }
 
@@ -408,22 +533,28 @@ private fun IntervalRangeSection(
     }
 }
 
+private data class DropdownOption<T>(
+    val value: T,
+    val label: String,
+)
+
 @Composable
 fun SpeciesEditorDialog(
     title: String,
     nameInput: String,
     familyInput: String,
     commonNameInput: String,
+    selectedSoilId: Long?,
+    soilTypes: List<SoilType>,
     targetPotTypeInput: String?,
     wateringMethodInput: String?,
     maxIntervalDaysInput: String,
     originInput: String,
     sourceInput: String,
-    potTypeOptions: List<String>,
-    wateringMethodOptions: List<String>,
     onNameChange: (String) -> Unit,
     onFamilyChange: (String) -> Unit,
     onCommonNameChange: (String) -> Unit,
+    onSoilIdChange: (Long?) -> Unit,
     onTargetPotTypeChange: (String?) -> Unit,
     onWateringMethodChange: (String?) -> Unit,
     onMaxIntervalDaysChange: (String) -> Unit,
@@ -431,127 +562,152 @@ fun SpeciesEditorDialog(
     onSourceChange: (String) -> Unit,
     onSave: () -> Unit,
     onDismiss: () -> Unit,
-) = AlertDialog(
-    onDismissRequest = onDismiss,
-    title = { Text(title) },
-    text = {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            OutlinedTextField(
-                value = nameInput,
-                onValueChange = onNameChange,
-                label = { Text("Латинська назва *") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = commonNameInput,
-                onValueChange = onCommonNameChange,
-                label = { Text("Звичайна назва") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = familyInput,
-                onValueChange = onFamilyChange,
-                label = { Text("Родина") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            SpeciesDropdownField(
-                label = "Тип горщика",
-                selectedValue = targetPotTypeInput,
-                options = potTypeOptions,
-                onSelect = onTargetPotTypeChange,
-            )
-            SpeciesDropdownField(
-                label = "Спосіб поливу",
-                selectedValue = wateringMethodInput,
-                options = wateringMethodOptions,
-                onSelect = onWateringMethodChange,
-            )
-            OutlinedTextField(
-                value = maxIntervalDaysInput,
-                onValueChange = { raw -> onMaxIntervalDaysChange(raw.filter { it.isDigit() }) },
-                label = { Text("Макс. інтервал поливу (днів)") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = originInput,
-                onValueChange = onOriginChange,
-                label = { Text("Походження") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = sourceInput,
-                onValueChange = onSourceChange,
-                label = { Text("Джерело") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    },
-    confirmButton = {
-        TextButton(
-            onClick = onSave,
-            enabled = nameInput.isNotBlank(),
-        ) {
-            Text("Зберегти")
-        }
-    },
-    dismissButton = {
-        TextButton(onClick = onDismiss) {
-            Text("Скасувати")
-        }
-    },
-)
+) {
+    val soilOptions = remember(soilTypes) {
+        soilTypes.map { DropdownOption(it.id, it.name) }
+    }
+    val potOptions = PotType.entries.map { DropdownOption(it.dbValue, it.displayLabel()) }
+    val wateringOptions =
+        WateringMethod.entries.map { DropdownOption(it.dbValue, it.displayLabel()) }
+    val originOptions = SpeciesOrigin.entries.map { DropdownOption(it.dbValue, it.displayLabel()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { raw -> onNameChange(sanitizeLatinSpeciesName(raw)) },
+                    label = { Text("Латинська назва *") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        keyboardType = KeyboardType.Ascii,
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = commonNameInput,
+                    onValueChange = onCommonNameChange,
+                    label = { Text("Звичайна назва") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = familyInput,
+                    onValueChange = { raw -> onFamilyChange(sanitizeLatinFamily(raw)) },
+                    label = { Text("Родина") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Words,
+                        keyboardType = KeyboardType.Ascii,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                SpeciesDropdownField(
+                    label = "Тип ґрунту",
+                    selectedValue = selectedSoilId,
+                    options = soilOptions,
+                    allowClear = true,
+                    onSelect = onSoilIdChange,
+                )
+                SpeciesDropdownField(
+                    label = "Тип горщика",
+                    selectedValue = targetPotTypeInput,
+                    options = potOptions,
+                    allowClear = true,
+                    onSelect = onTargetPotTypeChange,
+                )
+                SpeciesDropdownField(
+                    label = "Спосіб поливу",
+                    selectedValue = wateringMethodInput,
+                    options = wateringOptions,
+                    allowClear = true,
+                    onSelect = onWateringMethodChange,
+                )
+                OutlinedTextField(
+                    value = maxIntervalDaysInput,
+                    onValueChange = { raw -> onMaxIntervalDaysChange(raw.filter { it.isDigit() }) },
+                    label = { Text("Макс. інтервал поливу (днів)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = sourceInput,
+                    onValueChange = onSourceChange,
+                    label = { Text("Джерело") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onSave,
+                enabled = LATIN_LETTER_REGEX.containsMatchIn(nameInput),
+            ) {
+                Text("Зберегти")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Скасувати")
+            }
+        },
+    )
+}
 
 @Composable
-private fun SpeciesDropdownField(
+private fun <T> SpeciesDropdownField(
     label: String,
-    selectedValue: String?,
-    options: List<String>,
-    onSelect: (String?) -> Unit,
+    selectedValue: T?,
+    options: List<DropdownOption<T>>,
+    allowClear: Boolean = true,
+    onSelect: (T?) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val displayText = options.find { it.value == selectedValue }?.label ?: "Не вибрано"
 
     Box(modifier = Modifier.fillMaxWidth()) {
         OutlinedTextField(
-            value = selectedValue ?: "Не вибрано",
+            value = displayText,
             onValueChange = {},
             readOnly = true,
             label = { Text(label) },
-            trailingIcon = {
-                TextButton(onClick = { expanded = true }) {
-                    Text("▾")
-                }
-            },
+            trailingIcon = { Text("▾") },
             modifier = Modifier.fillMaxWidth(),
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clickable { expanded = true },
         )
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
-            DropdownMenuItem(
-                text = { Text("Не вибрано") },
-                onClick = {
-                    expanded = false
-                    onSelect(null)
-                },
-            )
-            options.forEach { option ->
+            if (allowClear) {
                 DropdownMenuItem(
-                    text = { Text(option) },
+                    text = { Text("Не вибрано") },
                     onClick = {
                         expanded = false
-                        onSelect(option)
+                        onSelect(null)
+                    },
+                )
+            }
+            options.forEach { option ->
+                DropdownMenuItem(
+                    text = { Text(option.label) },
+                    onClick = {
+                        expanded = false
+                        onSelect(option.value)
                     },
                 )
             }

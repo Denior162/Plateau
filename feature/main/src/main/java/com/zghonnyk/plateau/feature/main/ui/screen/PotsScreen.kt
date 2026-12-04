@@ -31,6 +31,7 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -59,7 +60,6 @@ import androidx.compose.material3.SearchBar
 import androidx.compose.material3.SearchBarDefaults
 import androidx.compose.material3.SearchBarState
 import androidx.compose.material3.SearchBarValue
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.contentColorFor
@@ -84,6 +84,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import coil.compose.AsyncImage
@@ -146,14 +151,11 @@ fun PotsScreen(
     onSearchQueryChange: (String) -> Unit,
     onOpenSpecies: () -> Unit,
     onOpenStats: () -> Unit
-    ) {
-    val name = rememberTextFieldState(editingPlant?.nameInput ?: "")
-
+) {
     val searchBarState = rememberSearchBarState()
     val searchFieldState = rememberTextFieldState()
     LaunchedEffect(searchFieldState) {
-        snapshotFlow { searchFieldState.text.toString() }
-            .distinctUntilChanged()
+        snapshotFlow { searchFieldState.text.toString() }.distinctUntilChanged()
             .collect(onSearchQueryChange)
     }
     val lazyListState = rememberLazyListState()
@@ -183,13 +185,13 @@ fun PotsScreen(
         },
         floatingActionButton = {
             Column() {
-                IconButton(onClick = onOpenStats) {
+                FilledIconButton(onClick = onOpenStats) {
                     Icon(
                         painter = painterResource(R.drawable.analytics),
                         contentDescription = "Статистика догляду",
                     )
                 }
-                SmallFloatingActionButton (onOpenSpecies) {
+                Button(onOpenSpecies) {
                     Text(stringResource(R.string.species_guide))
                 }
                 AddPlantFab(
@@ -205,6 +207,7 @@ fun PotsScreen(
                     .padding(innerPadding)
                     .nestPaddingHorizontal(this),
                 plants = plants,
+                matchedIds = matchedIds,
                 pendingDeletes = pendingDeletes,
                 onSelect = onSelect,
                 onEdit = onEdit,
@@ -218,8 +221,11 @@ fun PotsScreen(
 
         editingPlant?.let {
             EditPlantDialog(
-                it, onToggleDropdown, onSelectSpecies,
-                { onSave(name.text.toString()) }, onCancel = onCancelEdit
+                editing = it,
+                onToggleDropdown = onToggleDropdown,
+                onSelectSpecies = onSelectSpecies,
+                onSave = onSave,
+                onCancel = onCancelEdit,
             )
         }
 
@@ -300,8 +306,7 @@ private fun PlantSort.label(): String = stringResource(labelRes())
 private fun SortDirection.toggle(): SortDirection =
     if (this == SortDirection.Asc) SortDirection.Desc else SortDirection.Asc
 
-private fun SortDirection.arrow(): String =
-    if (this == SortDirection.Asc) "↑" else "↓"
+private fun SortDirection.arrow(): String = if (this == SortDirection.Asc) "↑" else "↓"
 
 @Composable
 fun SortChip(
@@ -325,11 +330,9 @@ fun SortChip(
             val options = listOf(
                 PlantSort.ByWeightingInterval(
                     if (sort is PlantSort.ByWeightingInterval) sort.direction else SortDirection.Asc
-                ),
-                PlantSort.ByName(
+                ), PlantSort.ByName(
                     if (sort is PlantSort.ByName) sort.direction else SortDirection.Asc
-                ),
-                PlantSort.ByLastWeighed(
+                ), PlantSort.ByLastWeighed(
                     if (sort is PlantSort.ByLastWeighed) sort.direction else SortDirection.Desc
                 )
             )
@@ -407,11 +410,13 @@ fun PlantsSearchTopBar(
                 selected = isFilterActive,
                 onClick = onOpenFilter,
                 label = { Text(stringResource(R.string.filter_chip_label)) },
-            )        }
+            )
+        }
     }
     ExpandedFullScreenSearchBar(state = searchBarState, inputField = inputField) {
         PlantSearchResults(
             plants,
+            query = textFieldState.text.toString(),
             onSelect = { collapse(); onSelectPlant(it) },
             matchedIds = matchedIds,
         )
@@ -536,8 +541,9 @@ private fun DateRangeRow(
 private fun filterPlants(plants: List<PlantUi>, query: CharSequence): List<PlantUi> =
     if (query.isBlank()) plants
     else plants.filter {
-        it.name.contains(query, ignoreCase = true) ||
-                it.latinName.contains(query, ignoreCase = true)
+        it.name.contains(query, ignoreCase = true) || it.latinName.contains(
+            query, ignoreCase = true
+        )
     }
 
 private val SEARCH_PHOTO_NEST = Nest(2)
@@ -545,6 +551,7 @@ private val SEARCH_PHOTO_NEST = Nest(2)
 @Composable
 private fun PlantSearchResults(
     plants: List<PlantUi>,
+    query: String,
     matchedIds: Set<PlantId>,
     onSelect: (PlantId) -> Unit,
 ) {
@@ -568,21 +575,21 @@ private fun PlantSearchResults(
             ListItem(
                 modifier = Modifier
                     .clip(MaterialTheme.shapes.medium)
-                    .clickable { onSelect(plant.id) },
-                colors = ListItemDefaults.colors(
-                    containerColor = if (isMatched) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        Color.Transparent
-                    }
-                ),
+                                .clickable { onSelect(plant.id) },
                 leadingContent = {
-                    rememberPhotoFile(plant.plantPhoto)?.let {
-                        PlantPhoto(it, spacing.large, SEARCH_PHOTO_NEST.innerShape)
-                    }
-                },
-                supportingContent = { Text(plant.latinName) },
-                content = { Text(plant.name) },
+                                rememberPhotoFile(plant.plantPhoto)?.let {
+                                    PlantPhoto(it, spacing.large, SEARCH_PHOTO_NEST.innerShape)
+                                }
+                            },
+                supportingContent = { Text(highlightQuery(plant.latinName, query)) },
+                colors = ListItemDefaults.colors(
+                                containerColor = if (isMatched) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    Color.Transparent
+                                }
+                            ),
+                content = { Text(highlightQuery(plant.name, query)) },
             )
         }
     }
@@ -608,8 +615,7 @@ private fun PlantSearchInputField(
             }
 
             SearchBarValue.Collapsed -> Icon(
-                painterResource(R.drawable.pot),
-                contentDescription = null
+                painterResource(R.drawable.pot), contentDescription = null
             )
         }
     },
@@ -619,8 +625,9 @@ private fun PlantSearchInputField(
                 Icon(painterResource(R.drawable.close), stringResource(R.string.cd_cancel))
             }
 
-            searchBarState.targetValue == SearchBarValue.Collapsed ->
-                CsvMenuActions(onExport, onImport)
+            searchBarState.targetValue == SearchBarValue.Collapsed -> CsvMenuActions(
+                onExport, onImport
+            )
         }
     },
 )
@@ -647,20 +654,26 @@ private fun Long.formatElapsedTime(): String = when {
 }
 
 @Composable
-private fun plantCardColors(isReadyForAction: Boolean): CardColors =
-    (if (isReadyForAction) MaterialTheme.colorScheme.tertiaryContainer
-    else CardDefaults.cardColors().containerColor).let { container ->
-        CardDefaults.cardColors(
-            containerColor = container,
-            disabledContainerColor = container,
-            disabledContentColor = contentColorFor(container),
-        )
-    }
+private fun plantCardColors(
+    isReadyForAction: Boolean,
+    isMatched: Boolean,
+): CardColors = when {
+    isMatched -> MaterialTheme.colorScheme.secondaryContainer
+    isReadyForAction -> MaterialTheme.colorScheme.tertiaryContainer
+    else -> CardDefaults.cardColors().containerColor
+}.let { container ->
+    CardDefaults.cardColors(
+        containerColor = container,
+        disabledContainerColor = container,
+        disabledContentColor = contentColorFor(container),
+    )
+}
 
 @Composable
 fun NestScope<L4>.PotsContent(
     modifier: Modifier,
     plants: List<PlantUi>,
+    matchedIds: Set<PlantId>,
     pendingDeletes: List<PendingDelete>,
     onSelect: (PlantId) -> Unit,
     onEdit: (PlantId) -> Unit,
@@ -677,6 +690,7 @@ fun NestScope<L4>.PotsContent(
     items(items = plants, key = { it.id.value }) { plant ->
         inner().PlantItem(
             plant = plant,
+            isMatched = plant.id in matchedIds,
             photoFile = rememberPhotoFile(plant.plantPhoto),
             state = pendingDeletes.firstOrNull { it.plantId == plant.id }
                 ?.let { PlantCardState.Deletion(it.deadlineMs) } ?: PlantCardState.Default,
@@ -722,6 +736,7 @@ private fun PlantPhoto(file: File, size: Dp, shape: Shape) = AsyncImage(
 @Composable
 fun NestScope<L3>.PlantItem(
     plant: PlantUi,
+    isMatched: Boolean,
     photoFile: File?,
     state: PlantCardState,
     onSelect: () -> Unit,
@@ -739,7 +754,10 @@ fun NestScope<L3>.PlantItem(
         s = s,
         onClick = onSelect,
         enabled = active,
-        colors = plantCardColors(plant.isReadyForAction),
+        colors = plantCardColors(
+            isReadyForAction = plant.isReadyForAction,
+            isMatched = isMatched,
+        ),
         modifier = Modifier.weight(1f),
     ) { _ ->
         s.NestGroupRow(Alignment.Start, Modifier.fillMaxWidth(), Alignment.CenterVertically) { l1 ->
@@ -776,10 +794,10 @@ fun NestScope<L3>.PlantItem(
                 ),
             ) { Icon(painterResource(R.drawable.delete), stringResource(R.string.cd_delete_plant)) }
         }
-        is PlantCardState.Deletion ->
-            s.NestButton(onClick = onUndoDelete, modifier = Modifier) {
-                Text(stringResource(R.string.undo_delete))
-            }
+
+        is PlantCardState.Deletion -> s.NestButton(onClick = onUndoDelete, modifier = Modifier) {
+            Text(stringResource(R.string.undo_delete))
+        }
     }
 }
 
@@ -831,9 +849,7 @@ private fun SpeciesDropdown(
     modifier = Modifier.fillMaxWidth(),
 ) {
     OutlinedTextField(
-        value = editing.speciesList
-            .find { it.id.value == editing.selectedSpeciesId }
-            ?.latinName
+        value = editing.speciesList.find { it.id.value == editing.selectedSpeciesId }?.latinName
             ?: stringResource(R.string.unknown_species_label),
         onValueChange = {},
         readOnly = true,
@@ -867,7 +883,8 @@ private fun EditPlantDialog(
     onSave: (String) -> Unit,
     onCancel: () -> Unit,
 ) {
-    val name = rememberTextFieldState(editing.nameInput)
+    val nameState = rememberTextFieldState(initialText = editing.nameInput)
+
     AlertDialog(
 
         onDismissRequest = onCancel,
@@ -877,18 +894,23 @@ private fun EditPlantDialog(
                 verticalArrangement = Arrangement.spacedBy(spacing.medium),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                PlantNameField(name)
+                PlantNameField(nameState)
                 SpeciesDropdown(editing, onToggleDropdown, onSelectSpecies)
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(name.text.toString()) }) {
-                Text(
-                    stringResource(R.string.save_button)
-                )
+            TextButton(
+                onClick = { onSave(nameState.text.toString()) },
+                enabled = nameState.text.isNotBlank(),
+            ) {
+                Text(stringResource(R.string.save_button))
             }
         },
-        dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel_button)) } },
+        dismissButton = {
+            TextButton(onClick = onCancel) {
+                Text(stringResource(R.string.cancel_button))
+            }
+        },
     )
 }
 
@@ -897,3 +919,38 @@ private fun remainingMs(deadlineMs: Long): Long =
 
 private fun fractionLeft(deadlineMs: Long): Float =
     remainingMs(deadlineMs) / DELETE_DELAY_MS.toFloat()
+
+@Composable
+fun highlightQuery(
+    text: String,
+    query: String,
+    highlightBackground: Color = MaterialTheme.colorScheme.primaryContainer,
+    highlightContent: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+): AnnotatedString {
+    val cleanQuery = query.trim()
+    if (cleanQuery.isEmpty()) return AnnotatedString(text)
+
+    return buildAnnotatedString {
+        var startIndex = 0
+        while (startIndex < text.length) {
+            val matchIndex = text.indexOf(cleanQuery, startIndex, ignoreCase = true)
+            if (matchIndex == -1) {
+                append(text.substring(startIndex))
+                break
+            }
+            if (matchIndex > startIndex) {
+                append(text.substring(startIndex, matchIndex))
+            }
+            withStyle(
+                SpanStyle(
+                    background = highlightBackground,
+                    color = highlightContent,
+                    fontWeight = FontWeight.Bold,
+                )
+            ) {
+                append(text.substring(matchIndex, matchIndex + cleanQuery.length))
+            }
+            startIndex = matchIndex + cleanQuery.length
+        }
+    }
+}

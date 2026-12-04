@@ -1,5 +1,6 @@
 package com.zghonnyk.plateau.ui.state.viewmodel
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.viewModelScope
@@ -68,6 +69,7 @@ class PlantsViewModel(
     sealed interface PlantEffect {
         data class ShowMessage(val text: UiText) : PlantEffect
         data class CopyToClipboard(val label: String, val text: String) : PlantEffect
+        data class OpenOrSharePdf(val uri: Uri) : PlantEffect
     }
 
     private val _uiEffects = Channel<PlantEffect>(Channel.BUFFERED)
@@ -199,6 +201,7 @@ class PlantsViewModel(
             is Cmd.InsertSpecies -> effects.insertSpecies(cmd)
             is Cmd.UpdateSpecies -> effects.updateSpecies(cmd)
             is Cmd.LoadStats -> effects.loadStats(cmd)
+            is Cmd.GeneratePlantPdfReport -> effects.savePdf(cmd)
         }
 
 

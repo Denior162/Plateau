@@ -218,3 +218,18 @@ enum class WateringMethod(val dbValue: String) {
         fun fromDb(value: String?): WateringMethod? = entries.find { it.dbValue == value }
     }
 }
+
+data class SoilType(
+    val id: Long,
+    val name: String,
+)
+
+enum class SpeciesOrigin(val dbValue: String) {
+    CURATED("curated"),
+    USER("user");
+
+    companion object {
+        fun fromDb(value: String?): SpeciesOrigin =
+            entries.find { it.dbValue == value } ?: USER
+    }
+}

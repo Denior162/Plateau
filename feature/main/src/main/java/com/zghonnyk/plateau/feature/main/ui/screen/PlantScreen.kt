@@ -129,10 +129,7 @@ fun PlantScreen(
 
     val latestIndex by rememberUpdatedState(zipper.index)
     LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.isScrollInProgress }
-            .distinctUntilChanged()
-            .filter { !it }
-            .drop(1)
+        snapshotFlow { pagerState.isScrollInProgress }.distinctUntilChanged().filter { !it }.drop(1)
             .collect {
                 val settled = pagerState.settledPage
                 if (!isProgrammaticScroll && settled != latestIndex) {
@@ -217,6 +214,7 @@ fun PlantScreen(
                     onOpenWateringHistory = { onIntent(PlantIntent.Details.OpenWateringHistory) },
                     onRemove = { id -> onIntent(PlantIntent.Details.DeleteMeasurement(id)) },
                     onCopy = { ym -> onIntent(PlantIntent.Details.CopyMonth(ym)) },
+                    onCreatePdf = { onIntent(PlantIntent.Details.ExportPlantReport(plantId)) },
                 )
             }
         }
@@ -241,48 +239,52 @@ fun WateringDialog(
 
     if (state.isDateTimePickerOpen) {
         MeasurementDateTimePicker(
-            onDismiss = onCloseDateTimePicker,
-            onDateTimeSelected = onSetTimestamp
+            onDismiss = onCloseDateTimePicker, onDateTimeSelected = onSetTimestamp
         )
     }
-    AlertDialog(onDismissRequest = onCancel, title = { Text(stringResource(R.string.watering_dialog_title)) }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(spacing.small)) {
-            Text(
-                stringResource(R.string.watering_dialog_desc),
-                style = Theme.typography.bodySmall
-            )
-            OutlinedTextField(
-                state = volumeInput,
-                label = { Text(stringResource(R.string.watering_volume_label)) },
-                modifier = Modifier.fillMaxWidth(),
-                lineLimits = TextFieldLineLimits.SingleLine,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
-            OutlinedTextField(
-                state = weightInput,
-                label = { Text(stringResource(R.string.watering_weight_label)) },
-                isError = !weightValid,
-                modifier = Modifier.fillMaxWidth(),
-                lineLimits = TextFieldLineLimits.SingleLine,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-            )
-            Button(onClick = onOpenDateTimePicker) {
-                Icon(
-                    painterResource(R.drawable.edit_calendar),
-                    contentDescription = stringResource(R.string.cd_specify_datetime)
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.watering_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(spacing.small)) {
+                Text(
+                    stringResource(R.string.watering_dialog_desc),
+                    style = Theme.typography.bodySmall
                 )
+                OutlinedTextField(
+                    state = volumeInput,
+                    label = { Text(stringResource(R.string.watering_volume_label)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                OutlinedTextField(
+                    state = weightInput,
+                    label = { Text(stringResource(R.string.watering_weight_label)) },
+                    isError = !weightValid,
+                    modifier = Modifier.fillMaxWidth(),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                Button(onClick = onOpenDateTimePicker) {
+                    Icon(
+                        painterResource(R.drawable.edit_calendar),
+                        contentDescription = stringResource(R.string.cd_specify_datetime)
+                    )
+                }
             }
-        }
-    }, confirmButton = {
-        TextButton(
-            onClick = { onSave(volumeInput.text.toString(), weightInput.text.toString()) },
-            enabled = weightValid
-        ) { Text(stringResource(R.string.save_button)) }
-    }, dismissButton = {
-        TextButton(onClick = onCancel) {
-            Text(stringResource(R.string.cancel_button))
-        }
-    })
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(volumeInput.text.toString(), weightInput.text.toString()) },
+                enabled = weightValid
+            ) { Text(stringResource(R.string.save_button)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onCancel) {
+                Text(stringResource(R.string.cancel_button))
+            }
+        })
 }
 
 @Composable
@@ -301,50 +303,42 @@ fun PruningDialog(
 
     if (state.isDateTimePickerOpen) {
         MeasurementDateTimePicker(
-            onDismiss = onCloseDateTimePicker,
-            onDateTimeSelected = onSetTimestamp
+            onDismiss = onCloseDateTimePicker, onDateTimeSelected = onSetTimestamp
         )
     }
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = {
+    AlertDialog(onDismissRequest = onCancel, title = {
+        Text(
+            stringResource(R.string.specify_pruning), style = Theme.typography.titleSmall
+        )
+    }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.small)) {
             Text(
-                stringResource(R.string.specify_pruning),
-                style = Theme.typography.titleSmall
+                stringResource(R.string.prune_dialog_title), style = Theme.typography.bodySmall
             )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.small)) {
-                Text(
-                    stringResource(R.string.prune_dialog_title),
-                    style = Theme.typography.bodySmall
+            OutlinedTextField(
+                state = weightInput,
+                label = { Text(stringResource(R.string.weight_after_pruning)) },
+                isError = !weightValid,
+                modifier = Modifier.fillMaxWidth(),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            Button(onClick = onOpenDateTimePicker) {
+                Icon(
+                    painterResource(R.drawable.edit_calendar),
+                    contentDescription = stringResource(R.string.cd_specify_datetime)
                 )
-                OutlinedTextField(
-                    state = weightInput,
-                    label = { Text(stringResource(R.string.weight_after_pruning)) },
-                    isError = !weightValid,
-                    modifier = Modifier.fillMaxWidth(),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-                Button(onClick = onOpenDateTimePicker) {
-                    Icon(
-                        painterResource(R.drawable.edit_calendar),
-                        contentDescription = stringResource(R.string.cd_specify_datetime)
-                    )
-                }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onSave(weightInput.text.toString()) }, enabled = weightValid
-            ) { Text("Зберегти") }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancel) {
-                Text("Скасувати")
-            }
-        })
+        }
+    }, confirmButton = {
+        TextButton(
+            onClick = { onSave(weightInput.text.toString()) }, enabled = weightValid
+        ) { Text("Зберегти") }
+    }, dismissButton = {
+        TextButton(onClick = onCancel) {
+            Text("Скасувати")
+        }
+    })
 }
 
 @Composable
@@ -353,12 +347,17 @@ private fun DetailsDialogs(modal: PlantState.PlantModal?, onIntent: (PlantIntent
         is PlantState.PlantModal.LogWatering -> {
             WateringDialog(
                 state = modal,
-                onSave = { volume, weight -> onIntent(PlantIntent.LoggingWatering.Save(volume, weight)) },
+                onSave = { volume, weight ->
+                    onIntent(
+                        PlantIntent.LoggingWatering.Save(
+                            volume, weight
+                        )
+                    )
+                },
                 onCancel = { onIntent(PlantIntent.Back) },
                 onOpenDateTimePicker = { onIntent(PlantIntent.LoggingWatering.OpenDateTimePicker) },
                 onCloseDateTimePicker = { onIntent(PlantIntent.LoggingWatering.CloseDateTimePicker) },
-                onSetTimestamp = { instant -> onIntent(SetWateringTimestamp(instant)) }
-            )
+                onSetTimestamp = { instant -> onIntent(SetWateringTimestamp(instant)) })
         }
 
         is PlantState.PlantModal.EditMeasurement -> {
@@ -375,8 +374,20 @@ private fun DetailsDialogs(modal: PlantState.PlantModal?, onIntent: (PlantIntent
             modal = modal,
             onSave = { name -> onIntent(PlantIntent.EditingPlant.Save(name)) },
             onCancel = { onIntent(PlantIntent.Back) },
-            onToggleDropdown = { expanded -> onIntent(PlantIntent.EditingPlant.ToggleDropdown(expanded)) },
-            onSelectSpecies = { speciesId -> onIntent(PlantIntent.EditingPlant.SelectSpecies(speciesId)) },
+            onToggleDropdown = { expanded ->
+                onIntent(
+                    PlantIntent.EditingPlant.ToggleDropdown(
+                        expanded
+                    )
+                )
+            },
+            onSelectSpecies = { speciesId ->
+                onIntent(
+                    PlantIntent.EditingPlant.SelectSpecies(
+                        speciesId
+                    )
+                )
+            },
         )
 
         is PlantState.PlantModal.AddMeasurement -> Unit
@@ -388,8 +399,7 @@ private fun DetailsDialogs(modal: PlantState.PlantModal?, onIntent: (PlantIntent
             onCancel = { onIntent(PlantIntent.Back) },
             onOpenDateTimePicker = { onIntent(PlantIntent.Pruning.OpenDateTimePicker) },
             onCloseDateTimePicker = { onIntent(PlantIntent.Pruning.CloseDateTimePicker) },
-            onSetTimestamp = { instant -> onIntent(SetPruningTimestamp(instant)) }
-        )
+            onSetTimestamp = { instant -> onIntent(SetPruningTimestamp(instant)) })
 
         is PlantState.PlantModal.Repotting -> RepottingDialog(
             state = modal,
@@ -397,8 +407,7 @@ private fun DetailsDialogs(modal: PlantState.PlantModal?, onIntent: (PlantIntent
             onCancel = { onIntent(PlantIntent.Back) },
             onOpenDateTimePicker = { onIntent(PlantIntent.Repotting.OpenDateTimePicker) },
             onCloseDateTimePicker = { onIntent(PlantIntent.Repotting.CloseDateTimePicker) },
-            onSetTimestamp = { instant -> onIntent(SetRepottingTimestamp(instant)) }
-        )
+            onSetTimestamp = { instant -> onIntent(SetRepottingTimestamp(instant)) })
     }
 }
 
@@ -452,8 +461,7 @@ private fun EditPlantDialog(
                         },
                         modifier = Modifier
                             .menuAnchor(
-                                ExposedDropdownMenuAnchorType.PrimaryEditable,
-                                enabled = true
+                                ExposedDropdownMenuAnchorType.PrimaryEditable, enabled = true
                             )
                             .fillMaxWidth()
                     )
@@ -473,7 +481,10 @@ private fun EditPlantDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(nameState.text.toString()) }) {
+            TextButton(
+                onClick = { onSave(nameState.text.toString()) },
+                enabled = nameState.text.isNotBlank(),
+            ) {
                 Text(stringResource(R.string.save_button))
             }
         },
@@ -481,8 +492,7 @@ private fun EditPlantDialog(
             TextButton(onClick = onCancel) {
                 Text(stringResource(R.string.cancel_button))
             }
-        }
-    )
+        })
 }
 
 @Composable
@@ -501,52 +511,43 @@ fun RepottingDialog(
 
     if (state.isDateTimePickerOpen) {
         MeasurementDateTimePicker(
-            onDismiss = onCloseDateTimePicker,
-            onDateTimeSelected = onSetTimestamp
+            onDismiss = onCloseDateTimePicker, onDateTimeSelected = onSetTimestamp
         )
     }
 
-    AlertDialog(
-        onDismissRequest = onCancel,
-        title = {
+    AlertDialog(onDismissRequest = onCancel, title = {
+        Text(
+            stringResource(R.string.repotting_dialog_title), style = Theme.typography.titleSmall
+        )
+    }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(spacing.small)) {
             Text(
-                stringResource(R.string.repotting_dialog_title),
-                style = Theme.typography.titleSmall
+                stringResource(R.string.repotting_dialog_desc), style = Theme.typography.bodySmall
             )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.small)) {
-                Text(
-                    stringResource(R.string.repotting_dialog_desc),
-                    style = Theme.typography.bodySmall
+            OutlinedTextField(
+                state = weightInput,
+                label = { Text(stringResource(R.string.repotting_weight_label)) },
+                isError = !weightValid,
+                modifier = Modifier.fillMaxWidth(),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
+            Button(onClick = onOpenDateTimePicker) {
+                Icon(
+                    painterResource(R.drawable.edit_calendar),
+                    contentDescription = stringResource(R.string.cd_specify_datetime)
                 )
-                OutlinedTextField(
-                    state = weightInput,
-                    label = { Text(stringResource(R.string.repotting_weight_label)) },
-                    isError = !weightValid,
-                    modifier = Modifier.fillMaxWidth(),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                )
-                Button(onClick = onOpenDateTimePicker) {
-                    Icon(
-                        painterResource(R.drawable.edit_calendar),
-                        contentDescription = stringResource(R.string.cd_specify_datetime)
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onSave(weightInput.text.toString()) }, enabled = weightValid
-            ) { Text("Зберегти") }
-        },
-        dismissButton = {
-            TextButton(onClick = onCancel) {
-                Text("Скасувати")
             }
         }
-    )
+    }, confirmButton = {
+        TextButton(
+            onClick = { onSave(weightInput.text.toString()) }, enabled = weightValid
+        ) { Text("Зберегти") }
+    }, dismissButton = {
+        TextButton(onClick = onCancel) {
+            Text("Скасувати")
+        }
+    })
 }
 
 @Composable
@@ -618,14 +619,18 @@ fun BottomButtonGroup(
                             onCancelMeasurement
                         ) {
                             Icon(
-                                painterResource(R.drawable.close), contentDescription = stringResource(R.string.cd_cancel)
+                                painterResource(R.drawable.close),
+                                contentDescription = stringResource(R.string.cd_cancel)
                             )
                         }
 
                         FilledIconButton(
                             onSaveMeasurement, enabled = weightInput.text.isNotBlank()
                         ) {
-                            Icon(painterResource(R.drawable.check), contentDescription = stringResource(R.string.cd_save))
+                            Icon(
+                                painterResource(R.drawable.check),
+                                contentDescription = stringResource(R.string.cd_save)
+                            )
                         }
                         Spacer(Modifier.width(spacing.extraSmall))
                     }
@@ -644,15 +649,17 @@ fun BottomButtonGroup(
                         contentColor = Theme.colorScheme.onSecondaryContainer
                     )
                 ) {
-                    Icon(painterResource(R.drawable.left), contentDescription = stringResource(R.string.cd_left))
+                    Icon(
+                        painterResource(R.drawable.left),
+                        contentDescription = stringResource(R.string.cd_left)
+                    )
                 }
                 Column(Modifier.weight(1F)) {
                     Button(
                         onOpenAddMeasurement, modifier = Modifier.fillMaxWidth(),
                     ) {
                         Icon(
-                            painterResource(R.drawable.assignment_add),
-                            contentDescription = null
+                            painterResource(R.drawable.assignment_add), contentDescription = null
                         )
                         Spacer(Modifier.width(spacing.small))
                         Text(stringResource(R.string.add_measurement))
@@ -660,17 +667,17 @@ fun BottomButtonGroup(
                     Row {
                         FilledTonalButton(
                             modifier = Modifier.weight(1F),
-                            onClick = onOpenWateringDialog, colors = ButtonDefaults.buttonColors(
+                            onClick = onOpenWateringDialog,
+                            colors = ButtonDefaults.buttonColors(
                                 containerColor = Theme.colorScheme.tertiaryContainer,
                                 contentColor = Theme.colorScheme.onTertiaryContainer
                             )
                         ) {
                             Icon(
-                                painterResource(R.drawable.water_full),
-                                contentDescription = null
+                                painterResource(R.drawable.water_full), contentDescription = null
                             )
                             Spacer(Modifier.width(spacing.small))
-                            Text(stringResource(R.string.cu_watered),     maxLines = 1)
+                            Text(stringResource(R.string.cu_watered), maxLines = 1)
                         }
                         Spacer(Modifier.width(spacing.small))
                         FilledIconButton(
@@ -681,8 +688,7 @@ fun BottomButtonGroup(
                             )
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.cut),
-                                contentDescription = null
+                                painter = painterResource(R.drawable.cut), contentDescription = null
                             )
                         }
                         Spacer(Modifier.width(spacing.small))
@@ -694,8 +700,7 @@ fun BottomButtonGroup(
                             )
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.pot),
-                                contentDescription = null
+                                painter = painterResource(R.drawable.pot), contentDescription = null
                             )
                         }
                     }
@@ -728,6 +733,7 @@ private fun PlantScreenContent(
     onOpenWateringHistory: () -> Unit,
     onRemove: (MeasurementId) -> Unit,
     onCopy: (YearMonth) -> Unit,
+    onCreatePdf: () -> Unit
 ) = when (plant.records.isEmpty()) {
     true -> {
         Box(
@@ -736,9 +742,15 @@ private fun PlantScreenContent(
         ) {
             Column {
                 Row {
+//                    if (plant.hasAnyCareHistory) {
                     Button(
-                        onClick = onOpenMeasurementsHistory,
-                        modifier = Modifier.weight(1F)
+                        modifier = Modifier.weight(1F), onClick = onCreatePdf
+                    ) {
+                        Text(stringResource(R.string.report_generate_button))
+                    }
+//                    }
+                    Button(
+                        onClick = onOpenMeasurementsHistory, modifier = Modifier.weight(1F)
                     ) {
                         Text(stringResource(R.string.view_measurement_history))
                     }
@@ -758,6 +770,8 @@ private fun PlantScreenContent(
                             }
                         )
                     }
+
+
                 }
                 Text(
                     text = stringResource(R.string.no_meas),
@@ -799,8 +813,7 @@ private fun PlantScreenContent(
                         )
                         Spacer(modifier.height(spacing.small))
                         UsefulAnalyticsCard(
-                            forecast = plant.dryingForecast,
-                            moisture = plant.moisture?.percentInt()
+                            forecast = plant.dryingForecast, moisture = plant.moisture?.percentInt()
                         )
                         Spacer(modifier.height(spacing.small))
                         Row {
@@ -827,23 +840,29 @@ private fun PlantScreenContent(
                                 )
                             }
                         }
+                        Spacer(Modifier.height(spacing.small))
+                        Button(
+                            onClick = onCreatePdf,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Theme.colorScheme.secondaryContainer,
+                                contentColor = Theme.colorScheme.onSecondaryContainer,
+                            )
+                        ) {
+                            Text(stringResource(R.string.report_generate_button))
+                        }
                     }
                 }
             }
             items(records) { record ->
                 OneMonthBlock(
-                    monthGroup = record,
-                    onEdit = {
+                    monthGroup = record, onEdit = {
                         onIntent(
                             PlantIntent.Details.StartEditingMeasurement(
-                                it.id,
-                                it.weight,
-                                timestamp = it.timestamp
+                                it.id, it.weight, timestamp = it.timestamp
                             )
                         )
-                    },
-                    onRemove = onRemove,
-                    onCopy = onCopy
+                    }, onRemove = onRemove, onCopy = onCopy
                 )
             }
         }
@@ -879,8 +898,7 @@ fun UsefulAnalyticsCard(
         }
 
         Text(
-            text = forecast.statusText(),
-            style = Theme.typography.bodyLarge
+            text = forecast.statusText(), style = Theme.typography.bodyLarge
         )
 
         Text(
@@ -908,7 +926,9 @@ fun UsefulAnalyticsCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.predicted_plateau_weight, predictedWeight.roundToInt()),
+                    text = stringResource(
+                        R.string.predicted_plateau_weight, predictedWeight.roundToInt()
+                    ),
                     style = Theme.typography.bodySmall,
                     color = Theme.colorScheme.onTertiaryContainer
                 )
@@ -932,25 +952,19 @@ fun OneMonthBlock(
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = monthGroup.monthNameAndYearTitle,
-                style = Theme.typography.titleSmall
+                text = monthGroup.monthNameAndYearTitle, style = Theme.typography.titleSmall
             )
             Spacer(modifier = Modifier.weight(1F))
             IconButton(onClick = { onCopy(monthGroup.month) }) {
                 Icon(
-                    painterResource(R.drawable.content_copy),
-                    contentDescription = null
+                    painterResource(R.drawable.content_copy), contentDescription = null
                 )
             }
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(spacing.small)) {
             monthGroup.records.forEach { record ->
-                RecordCard(
-                    record,
-                    onEdit = { onEdit(record) },
-                    onRemove = { onRemove(record.id) }
-                )
+                RecordCard(record, onEdit = { onEdit(record) }, onRemove = { onRemove(record.id) })
             }
         }
     }
@@ -989,9 +1003,7 @@ fun RecordCard(record: RecordUiModel, onEdit: () -> Unit, onRemove: () -> Unit) 
 @Composable
 fun PlantAppBar(scrollBehavior: TopAppBarScrollBehavior, onClose: () -> Unit) =
     TopAppBar(
-        { },
-        navigationIcon = { GoUpButton { onClose() } },
-        scrollBehavior = scrollBehavior
+        { }, navigationIcon = { GoUpButton { onClose() } }, scrollBehavior = scrollBehavior
     )
 
 @Composable
@@ -1016,11 +1028,12 @@ fun PlantTitle(title: String) = Text(
 )
 
 @Composable
-fun EditMeasurementDialog(state: PlantState.PlantModal.EditMeasurement, onIntent: (PlantIntent) -> Unit) {
+fun EditMeasurementDialog(
+    state: PlantState.PlantModal.EditMeasurement, onIntent: (PlantIntent) -> Unit
+) {
     val weightInput = rememberTextFieldState()
     val formattedDate = remember(state.timestamp) {
-        DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm")
-            .withZone(ZoneId.systemDefault())
+        DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault())
             .format(state.timestamp)
     }
 
@@ -1042,8 +1055,24 @@ fun EditMeasurementDialog(state: PlantState.PlantModal.EditMeasurement, onIntent
                 }
             }
         },
-        confirmButton = { TextButton(onClick = { onIntent(PlantIntent.EditingMeasurement.Save(weightInput.text.toString())) }) { Text(stringResource(R.string.save_button)) } },
-        dismissButton = { TextButton(onClick = { onIntent(PlantIntent.Back) }) { Text(stringResource(R.string.cancel_button)) } },
+        confirmButton = {
+            TextButton(onClick = {
+                onIntent(
+                    PlantIntent.EditingMeasurement.Save(
+                        weightInput.text.toString()
+                    )
+                )
+            }) { Text(stringResource(R.string.save_button)) }
+        },
+        dismissButton = {
+            TextButton(onClick = { onIntent(PlantIntent.Back) }) {
+                Text(
+                    stringResource(
+                        R.string.cancel_button
+                    )
+                )
+            }
+        },
     )
     if (state.isDateTimePickerOpen) {
         MeasurementDateTimePicker(

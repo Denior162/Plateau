@@ -123,7 +123,7 @@ private fun NestScope<L1>.SavePlantButton(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Text("Add Plant")
+        Text(stringResource(R.string.add_plant))
     }
 }
 
@@ -213,7 +213,7 @@ private fun NestScope<L1>.PlantNameField(
         state = state,
         modifier = modifier.fillMaxWidth(),
         shape = shape,
-        label = { Text("Write plant name there") },
+        label = { Text(stringResource(R.string.write_plant_name_there)) },
         lineLimits = TextFieldLineLimits.SingleLine,
     )
 }

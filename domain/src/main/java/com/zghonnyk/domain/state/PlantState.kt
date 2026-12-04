@@ -8,6 +8,7 @@ import com.zghonnyk.domain.MeasurementId
 import com.zghonnyk.domain.PlantFacts
 import com.zghonnyk.domain.PlantFilter
 import com.zghonnyk.domain.PlantId
+import com.zghonnyk.domain.SoilType
 import com.zghonnyk.domain.SpeciesFilter
 import com.zghonnyk.domain.SpeciesId
 import com.zghonnyk.domain.Watering
@@ -65,6 +66,7 @@ sealed interface PlantState {
     data class Species(
         override val parent: Overview,
         val species: List<DomainSpecies>,
+        val soilTypes: List<SoilType>,
         val sort: SpeciesSort,
         val filter: SpeciesFilter,
         val searchQuery: String,
@@ -110,6 +112,7 @@ sealed interface PlantState {
         override val parent: Species,
         val nameInput: String,
         val familyInput: String,
+        val selectedSoilId: Long?,
         val commonNameInput: String,
         val targetPotTypeInput: String?,
         val wateringMethodInput: String?,
@@ -123,6 +126,7 @@ sealed interface PlantState {
         val speciesId: SpeciesId,
         val nameInput: String,
         val familyInput: String,
+        val selectedSoilId: Long?,
         val commonNameInput: String,
         val targetPotTypeInput: String?,
         val wateringMethodInput: String?,

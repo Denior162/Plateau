@@ -87,6 +87,7 @@ interface PlantEffects {
     fun observeSearchPlantIds(query: String): Flow<Set<PlantId>>
     fun exportCsv(cmd: Cmd.ExportCsv)
     fun importCsv(cmd: Cmd.ImportCsv)
+    fun savePdf(cmd: Cmd.GeneratePlantPdfReport)
     fun savePruning(cmd: Cmd.SavePruning)
     fun saveRepotting(cmd: Cmd.SaveRepotting)
     fun saveMeasurement(cmd: Cmd.SaveMeasurement)
@@ -267,6 +268,28 @@ class PlantEffectsImpl(
         }
     }
 
+    override fun savePdf(cmd: Cmd.GeneratePlantPdfReport) {
+        scope.launch {
+            try {
+                val uri = withContext(Dispatchers.IO) {
+                    val queries = database.plateauDatabaseQueries
+                    val plantId = cmd.plantId.value
+                    val summary = queries.selectPlantReportSummary(plantId).executeAsOneOrNull()
+                        ?: return@withContext null
+                    val timeline = queries.selectPlantCareTimeline(plantId).executeAsList()
+                    val photos = queries.selectPlantReportPhotos(plantId).executeAsList()
+
+                    deps.generatePlantPdf(summary, timeline, photos)
+                } ?: return@launch
+
+                emitEffect(PlantsViewModel.PlantEffect.OpenOrSharePdf(uri))
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                emitEffect(ShowMessage(Resource(R.string.report_generation_error)))
+            }
+        }
+    }
+
     override fun savePruning(cmd: Cmd.SavePruning) {
         scope.launch(Dispatchers.IO) {
             insertNewPruning(database, cmd.plantId.value, cmd.timestampMs, cmd.removedGrams)
@@ -356,15 +379,16 @@ class PlantEffectsImpl(
 
     override fun loadFilteredSpecies(cmd: Cmd.LoadFilteredSpecies) {
         scope.launch {
-            val (sortedList, matchedIds) = withContext(Dispatchers.IO) {
+            val (sortedList, matchedIds, soils) = withContext(Dispatchers.IO) {
                 val queries = database.plateauDatabaseQueries
+                val soils = queries.selectAllSoilTypes().executeAsList()
+                    .map { row -> com.zghonnyk.domain.SoilType(id = row.id, name = row.name) }
                 val q = cmd.query.trim()
 
                 val matched: Set<SpeciesId> = if (q.isEmpty()) {
                     emptySet()
                 } else {
-                    queries.searchSpeciesIds(query = q)
-                        .executeAsList()
+                    queries.searchSpeciesIds(query = q).executeAsList()
                         .mapTo(linkedSetOf()) { SpeciesId(it) }
                 }
 
@@ -398,12 +422,13 @@ class PlantEffectsImpl(
                         soilName = row.soil_name,
                         dryDownPct = row.dry_down_pct,
                         extraDays = row.extra_days?.toInt(),
-                        )
+                    )
                 }
 
-                filtered to matched
+                Triple(filtered, matched, soils)
             }
             dispatch(PlantIntent.Loaded.Species(sortedList))
+            dispatch(PlantIntent.Loaded.SoilTypes(soils))
             dispatch(PlantIntent.SpeciesIntent.MatchedIdsLoaded(matchedIds))
         }
     }
@@ -419,13 +444,11 @@ class PlantEffectsImpl(
             val stats = withContext(Dispatchers.IO) {
 
                 val queries = database.plateauDatabaseQueries
-                val hourlyDistribution = queries.getHourlyWeighingDistribution()
-                    .executeAsList()
-                    .map { it.toDomain() }
+                val hourlyDistribution =
+                    queries.getHourlyWeighingDistribution().executeAsList().map { it.toDomain() }
 
-                val plantPeakHours = queries.getPeakWeighingHourPerPlant()
-                    .executeAsList()
-                    .map { it.toDomain() }
+                val plantPeakHours =
+                    queries.getPeakWeighingHourPerPlant().executeAsList().map { it.toDomain() }
                 val overview = queries.getWateringAndWeightOverview().executeAsOne()
                 val speciesStats = queries.getSpeciesMeasurementStats().executeAsList().map { row ->
                     SpeciesStatItem(
@@ -436,11 +459,10 @@ class PlantEffectsImpl(
                         maxWeightGrams = row.max_weight_grams,
                     )
                 }
-                val monthlyStats = queries.getMonthlyMeasurementStats()
-                    .executeAsList()
-                    .map { it.toDomain() }
-                val medianEvaporation = queries.getGlobalMedianDailyEvaporation()
-                    .executeAsOneOrNull() ?: 0.0
+                val monthlyStats =
+                    queries.getMonthlyMeasurementStats().executeAsList().map { it.toDomain() }
+                val medianEvaporation =
+                    queries.getGlobalMedianDailyEvaporation().executeAsOneOrNull() ?: 0.0
 
                 CareStatistics(
                     overview = CareOverviewStat(
@@ -592,6 +614,7 @@ class PlantEffectsImpl(
                     origin = cmd.origin,
                     source = cmd.source,
                     id = cmd.id.value,
+                    soil_id = cmd.soilId,
                 )
             }
             loadFilteredSpecies(

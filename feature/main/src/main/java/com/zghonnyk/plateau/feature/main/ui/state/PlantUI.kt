@@ -32,7 +32,10 @@ data class PlantUi(
     val prediction: Prediction?,
     val timeline: List<TimelineEntry>,
     val plantPhoto: String?
-)
+){
+    val hasAnyCareHistory: Boolean
+        get() = records.isNotEmpty() || hasWatering || timeline.isNotEmpty()
+}
 
 interface HistoryUIModel {
     val date: String

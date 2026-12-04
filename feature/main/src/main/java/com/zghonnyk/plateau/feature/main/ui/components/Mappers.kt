@@ -8,6 +8,7 @@ import com.zghonnyk.domain.DryingForecast
 import com.zghonnyk.domain.Measurement
 import com.zghonnyk.domain.PlantFacts
 import com.zghonnyk.domain.PotType
+import com.zghonnyk.domain.SpeciesOrigin
 import com.zghonnyk.domain.WateringMethod
 import com.zghonnyk.domain.daysUntilPlateauAt
 import com.zghonnyk.domain.predictWeight
@@ -82,6 +83,15 @@ fun WateringMethod.displayLabel(): String {
         WateringMethod.OVERHEAD -> R.string.watering_method_overhead
         WateringMethod.SUBSURFACE -> R.string.watering_method_subsurface
         WateringMethod.AUTO -> R.string.watering_method_auto
+    }
+    return stringResource(resId)
+}
+
+@Composable
+fun SpeciesOrigin.displayLabel(): String {
+    val resId = when (this) {
+        SpeciesOrigin.CURATED -> R.string.species_origin_curated
+        SpeciesOrigin.USER -> R.string.species_origin_user
     }
     return stringResource(resId)
 }

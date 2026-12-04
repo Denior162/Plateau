@@ -131,4 +131,5 @@
     <string name="days_plateau_not_visible">Plateau is not visible yet</string>
     <string name="drying_constant_rate">Even drying: %1$.1f g/d</string>
     <string name="species_guide">Species guide</string>
+    <string name="write_plant_name_there">Write plant name there</string>
 </resources>

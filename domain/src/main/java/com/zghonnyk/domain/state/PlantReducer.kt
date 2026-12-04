@@ -9,10 +9,15 @@ import com.zghonnyk.domain.PlantId
 import com.zghonnyk.domain.SpeciesFilter
 import com.zghonnyk.domain.SpeciesSelection
 import com.zghonnyk.domain.state.Cmd.CopyPlantPhoto
+import com.zghonnyk.domain.state.Cmd.DeleteMeasurement
+import com.zghonnyk.domain.state.Cmd.DeleteSpecies
+import com.zghonnyk.domain.state.Cmd.DeleteWatering
 import com.zghonnyk.domain.state.Cmd.ExportCsv
 import com.zghonnyk.domain.state.Cmd.ImportCsv
+import com.zghonnyk.domain.state.Cmd.InsertSpecies
 import com.zghonnyk.domain.state.Cmd.LoadFilteredSpecies
 import com.zghonnyk.domain.state.Cmd.SavePlantPhoto
+import com.zghonnyk.domain.state.Cmd.UpdateSpecies
 import com.zghonnyk.domain.state.PlantState.Creating
 import com.zghonnyk.domain.state.PlantState.CreatingSpecies
 import com.zghonnyk.domain.state.PlantState.Details.History
@@ -40,6 +45,19 @@ import com.zghonnyk.domain.state.PlantIntent as I
 import com.zghonnyk.domain.state.PlantState as S
 
 const val DELETE_DELAY_MS = 10_000L
+
+private val VALID_SPECIES_NAME = Regex("^[A-Za-z][A-Za-z .'-]*$")
+private val VALID_FAMILY_NAME = Regex("^[A-Za-z]+$")
+private fun sanitizeValidatedLatin(
+    rawName: String,
+    rawFamily: String,
+): Pair<String, String?>? {
+    val cleanName = rawName.trim().replace(Regex("\\s{2,}"), " ")
+    val cleanFamily = rawFamily.trim().ifBlank { null }
+    if (!VALID_SPECIES_NAME.matches(cleanName)) return null
+    if (cleanFamily != null && !VALID_FAMILY_NAME.matches(cleanFamily)) return null
+    return cleanName to cleanFamily
+}
 
 val S.Active.currentSort: PlantSort
     get() = when (this) {
@@ -160,6 +178,7 @@ private fun updateSpecies(state: S.Active, i: I.SpeciesIntent): Next = when (i) 
     is I.SpeciesIntent.ChangeMaxInterval -> on<FilteringSpecies>(state) { s ->
         just(s.copy(draft = s.draft.copy(maxIntervalDays = i.value)))
     }
+
     I.SpeciesIntent.ClearFilter -> on<FilteringSpecies>(state) { s ->
         val updatedParent = s.parent.copy(filter = SpeciesFilter.EMPTY)
         updatedParent emit LoadFilteredSpecies(
@@ -168,6 +187,7 @@ private fun updateSpecies(state: S.Active, i: I.SpeciesIntent): Next = when (i) 
             query = updatedParent.searchQuery,
         )
     }
+
     is I.SpeciesIntent.MatchedIdsLoaded -> on<Species>(state) { s ->
         just(s.copy(matchedIds = i.ids))
     }
@@ -179,10 +199,11 @@ private fun updateSpecies(state: S.Active, i: I.SpeciesIntent): Next = when (i) 
                 nameInput = "",
                 familyInput = "",
                 commonNameInput = "",
+                selectedSoilId = null,
                 targetPotTypeInput = null,
                 wateringMethodInput = null,
                 maxIntervalDaysInput = "",
-                originInput = "",
+                originInput = "user",
                 sourceInput = "",
             )
         )
@@ -196,6 +217,7 @@ private fun updateSpecies(state: S.Active, i: I.SpeciesIntent): Next = when (i) 
                 nameInput = i.species.name,
                 familyInput = i.species.family.orEmpty(),
                 commonNameInput = i.species.commonName.orEmpty(),
+                selectedSoilId = i.species.soilId,
                 targetPotTypeInput = i.species.targetPotType,
                 wateringMethodInput = i.species.wateringMethod,
                 maxIntervalDaysInput = i.species.maxIntervalDays?.toString().orEmpty(),
@@ -260,56 +282,73 @@ private fun updateSpecies(state: S.Active, i: I.SpeciesIntent): Next = when (i) 
     }
 
     I.SpeciesIntent.SaveEditor -> when (state) {
-        is CreatingSpecies -> state.parent emit Cmd.InsertSpecies(
-            name = state.nameInput.trim(),
-            family = state.familyInput.trim().ifBlank { null },
-            commonName = state.commonNameInput.trim().ifBlank { null },
-            targetPotType = state.targetPotTypeInput,
-            wateringMethod = state.wateringMethodInput,
-            maxIntervalDays = state.maxIntervalDaysInput.toLongOrNull(),
-            origin = state.originInput.trim(),
-            source = state.sourceInput.trim().ifBlank { null },
-            sort = state.parent.sort,
-            filter = state.parent.filter,
-            query = state.parent.searchQuery,
-        )
+        is CreatingSpecies -> sanitizeValidatedLatin(
+            state.nameInput,
+            state.familyInput
+        )?.let { (cleanName, cleanFamily) ->
+                state.parent emit InsertSpecies(
+                    name = cleanName,
+                    family = cleanFamily,
+                    commonName = state.commonNameInput.trim().ifBlank { null },
+                    soilId = state.selectedSoilId,
+                    targetPotType = state.targetPotTypeInput,
+                    wateringMethod = state.wateringMethodInput,
+                    maxIntervalDays = state.maxIntervalDaysInput.toLongOrNull(),
+                    origin = state.originInput.trim(),
+                    source = state.sourceInput.trim().ifBlank { null },
+                    sort = state.parent.sort,
+                    filter = state.parent.filter,
+                    query = state.parent.searchQuery,
+                )
+            } ?: just(state)
 
-        is EditingSpecies -> state.parent emit Cmd.UpdateSpecies(
-            id = state.speciesId,
-            name = state.nameInput.trim(),
-            family = state.familyInput.trim().ifBlank { null },
-            commonName = state.commonNameInput.trim().ifBlank { null },
-            targetPotType = state.targetPotTypeInput,
-            wateringMethod = state.wateringMethodInput,
-            maxIntervalDays = state.maxIntervalDaysInput.toLongOrNull(),
-            origin = state.originInput.trim(),
-            source = state.sourceInput.trim().ifBlank { null },
-            sort = state.parent.sort,
-            filter = state.parent.filter,
-            query = state.parent.searchQuery,
-        )
+        is EditingSpecies -> sanitizeValidatedLatin(
+            state.nameInput,
+            state.familyInput
+        )?.let { (cleanName, cleanFamily) ->
+                state.parent emit UpdateSpecies(
+                    id = state.speciesId,
+                    name = cleanName,
+                    family = cleanFamily,
+                    commonName = state.commonNameInput.trim().ifBlank { null },
+                    soilId = state.selectedSoilId,
+                    targetPotType = state.targetPotTypeInput,
+                    wateringMethod = state.wateringMethodInput,
+                    maxIntervalDays = state.maxIntervalDaysInput.toLongOrNull(),
+                    origin = state.originInput.trim(),
+                    source = state.sourceInput.trim().ifBlank { null },
+                    sort = state.parent.sort,
+                    filter = state.parent.filter,
+                    query = state.parent.searchQuery,
+                )
+            } ?: just(state)
 
         else -> just(state)
     }
 
     is I.SpeciesIntent.DeleteSpecies -> on<Species>(state) { s ->
-        s emit Cmd.DeleteSpecies(
+        s emit DeleteSpecies(
             id = i.id,
             sort = s.sort,
             filter = s.filter,
             query = s.searchQuery,
         )
     }
+
+    is I.SpeciesIntent.ChangeSoilId -> when (state) {
+        is CreatingSpecies -> just(state.copy(selectedSoilId = i.value))
+        is EditingSpecies -> just(state.copy(selectedSoilId = i.value))
+        else -> just(state)
+    }
 }
 
 private fun SpeciesFilter.togglePotType(potType: String): SpeciesFilter =
     copy(potTypes = if (potType in potTypes) potTypes - potType else potTypes + potType)
 
-private fun SpeciesFilter.toggleWateringMethod(method: String): SpeciesFilter =
-    copy(
-        wateringMethods = if (method in wateringMethods) wateringMethods - method
-        else wateringMethods + method,
-    )
+private fun SpeciesFilter.toggleWateringMethod(method: String): SpeciesFilter = copy(
+    wateringMethods = if (method in wateringMethods) wateringMethods - method
+    else wateringMethods + method,
+)
 
 data class PendingDelete(val plantId: PlantId, val deadlineMs: Long)
 data class DeletionNext(val pending: List<PendingDelete>, val cmd: Cmd)
@@ -384,6 +423,7 @@ private fun updateOverview(state: S.Active, i: I.Overview): Next = on<Overview>(
         I.Overview.OpenSpecies -> Species(
             parent = s,
             species = emptyList(),
+            soilTypes = emptyList(),
             sort = SpeciesSort.NAME_ASC,
             filter = SpeciesFilter.EMPTY,
             searchQuery = "",
@@ -410,8 +450,8 @@ private fun editMeasurement(
 )
 
 private fun updateDetails(state: S.Active, i: I.Details): Next = when (i) {
-    is I.Details.DeleteMeasurement -> state emit Cmd.DeleteMeasurement(i.id)
-    is I.Details.DeleteWatering -> state emit Cmd.DeleteWatering(i.id)
+    is I.Details.DeleteMeasurement -> state emit DeleteMeasurement(i.id)
+    is I.Details.DeleteWatering -> state emit DeleteWatering(i.id)
     is I.Details.CopyMonth -> copyMonth(state, i.month)
 
     I.Details.GoLeft -> onPlant(state) { it.copy(zipper = it.zipper.goBack()) }
@@ -469,6 +509,8 @@ private fun updateDetails(state: S.Active, i: I.Details): Next = when (i) {
             isDateTimePickerOpen = false,
         )
     }
+
+    is I.Details.ExportPlantReport -> state emit Cmd.GeneratePlantPdfReport(i.plantId)
 }
 
 private fun copyMonth(state: S.Active, month: YearMonth): Next = on<Plant>(state) {
@@ -787,6 +829,14 @@ private fun onLoaded(state: S.Active, m: I.Loaded): Next = when (m) {
         HistoryWaters(
             parent = it, elements = m.elements
         )
+    }
+
+    is I.Loaded.SoilTypes -> when (state) {
+        is Species -> just(state.copy(soilTypes = m.soilTypes))
+        is CreatingSpecies -> just(state.copy(parent = state.parent.copy(soilTypes = m.soilTypes)))
+        is EditingSpecies -> just(state.copy(parent = state.parent.copy(soilTypes = m.soilTypes)))
+        is FilteringSpecies -> just(state.copy(parent = state.parent.copy(soilTypes = m.soilTypes)))
+        else -> just(state)
     }
 }
 
