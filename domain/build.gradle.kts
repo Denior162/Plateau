@@ -1,6 +1,8 @@
 plugins {
     id("java-library")
     alias(libs.plugins.jetbrains.kotlin.jvm)
+    id("io.gitlab.arturbosch.detekt")
+
 }
 java {
     sourceCompatibility = JavaVersion.VERSION_11
@@ -13,4 +15,5 @@ kotlin {
 }
 dependencies {
     implementation(project(":vector-zipper"))
+
 }

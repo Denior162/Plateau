@@ -1,5 +1,6 @@
 package com.zghonnyk.plateau.ui.state.viewmodel
 
+import android.net.Uri
 import androidx.core.net.toUri
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
@@ -9,6 +10,7 @@ import com.zghonnyk.domain.CareOverviewStat
 import com.zghonnyk.domain.CareStatistics
 import com.zghonnyk.domain.DryingConfig
 import com.zghonnyk.domain.DryingForecast
+import com.zghonnyk.domain.Either
 import com.zghonnyk.domain.Epoch
 import com.zghonnyk.domain.Measurement
 import com.zghonnyk.domain.MeasurementId
@@ -21,6 +23,9 @@ import com.zghonnyk.domain.SpeciesId
 import com.zghonnyk.domain.SpeciesStatItem
 import com.zghonnyk.domain.Tare
 import com.zghonnyk.domain.analyzeDrying
+import com.zghonnyk.domain.eitherCatching
+import com.zghonnyk.domain.flatMap
+import com.zghonnyk.domain.fold
 import com.zghonnyk.domain.latestMoisture
 import com.zghonnyk.domain.noise
 import com.zghonnyk.domain.splitIntoPhases
@@ -33,6 +38,7 @@ import com.zghonnyk.domain.state.PlantSort
 import com.zghonnyk.domain.state.SortDirection
 import com.zghonnyk.domain.state.SpeciesSort
 import com.zghonnyk.domain.timeline
+import com.zghonnyk.domain.toEither
 import com.zghonnyk.plateau.data.db.PlateauDatabase
 import com.zghonnyk.plateau.data.repository.PotChoice.New
 import com.zghonnyk.plateau.data.repository.deleteMeasurement
@@ -56,9 +62,6 @@ import com.zghonnyk.plateau.domain.importBackup
 import com.zghonnyk.plateau.domain.parseBackup
 import com.zghonnyk.plateau.domain.toCsv
 import com.zghonnyk.plateau.feature.main.R
-import com.zghonnyk.plateau.ui.state.viewmodel.PlantsViewModel.PlantEffect.CopyToClipboard
-import com.zghonnyk.plateau.ui.state.viewmodel.PlantsViewModel.PlantEffect.ShowMessage
-import com.zghonnyk.plateau.ui.state.viewmodel.PlantsViewModel.UiText.Resource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -80,11 +83,13 @@ interface PlantEffects {
     fun attach(
         scope: CoroutineScope,
         dispatch: (PlantIntent) -> Unit,
-        emitEffect: (PlantsViewModel.PlantEffect) -> Unit,
+        emitEffect: (PlantEffect) -> Unit,
     )
 
     fun observePlants(sort: PlantSort, filter: PlantFilter): Flow<List<PlantFacts>>
     fun observeSearchPlantIds(query: String): Flow<Set<PlantId>>
+    fun execute(cmd: Cmd)
+    fun copyToClipboard(label: String, text: String)
     fun exportCsv(cmd: Cmd.ExportCsv)
     fun importCsv(cmd: Cmd.ImportCsv)
     fun savePdf(cmd: Cmd.GeneratePlantPdfReport)
@@ -100,13 +105,12 @@ interface PlantEffects {
     fun loadCreatingSpecies(cmd: Cmd.LoadCreatingSpecies)
     fun loadFilterSpecies(cmd: Cmd.LoadFilterSpecies)
     fun loadFilteredSpecies(cmd: Cmd.LoadFilteredSpecies)
-    fun loadSpecies(cmd: Cmd.LoadSpecies)
     fun loadStats(cmd: Cmd.LoadStats)
     fun updateMeasurement(cmd: Cmd.UpdateMeasurement)
     fun updateWatering(cmd: Cmd.UpdateWatering)
     fun deleteMeasurement(cmd: Cmd.DeleteMeasurement)
     fun deleteWatering(cmd: Cmd.DeleteWatering)
-    fun copyToClipboard(label: String, text: String)
+
     fun startDeleteTimer(cmd: Cmd.StartDeleteTimer)
     fun cancelDeleteTimer(cmd: Cmd.CancelDeleteTimer)
     fun deletePlant(cmd: Cmd.DeletePlant)
@@ -122,16 +126,17 @@ interface PlantEffects {
 class PlantEffectsImpl(
     private val database: PlateauDatabase,
     private val deps: PlantDeps,
+    private val config: DryingConfig
 ) : PlantEffects {
     private lateinit var scope: CoroutineScope
     private lateinit var dispatch: (PlantIntent) -> Unit
-    private lateinit var emitEffect: (PlantsViewModel.PlantEffect) -> Unit
+    private lateinit var emitEffect: (PlantEffect) -> Unit
     private val timers = mutableMapOf<PlantId, Job>()
 
     override fun attach(
         scope: CoroutineScope,
         dispatch: (PlantIntent) -> Unit,
-        emitEffect: (PlantsViewModel.PlantEffect) -> Unit,
+        emitEffect: (PlantEffect) -> Unit,
     ) {
         this.scope = scope
         this.dispatch = dispatch
@@ -141,13 +146,10 @@ class PlantEffectsImpl(
     private val phaseAnalysisCache =
         java.util.concurrent.ConcurrentHashMap<Pair<List<Measurement>, Noise?>, DryingForecast>()
 
-
-    private val dryingConfig = DryingConfig()
-
     private fun analyzeCached(measurements: List<Measurement>, noise: Noise?): DryingForecast =
         if (measurements.isEmpty()) DryingForecast.InsufficientData(null)
         else phaseAnalysisCache.getOrPut(measurements to noise) {
-            ActiveDryingPhase(measurements).analyzeDrying(dryingConfig, noise)
+            ActiveDryingPhase(measurements).analyzeDrying(config, noise)
         }
 
     override fun observePlants(
@@ -175,7 +177,7 @@ class PlantEffectsImpl(
                 )
             }
             val phases = splitIntoPhases(measurements, emptyList())
-            val noise = listOf(Epoch(phases)).noise(dryingConfig)
+            val noise = listOf(Epoch(phases)).noise(config)
             val analyzedPhases = phases.map { phase ->
                 AnalyzedPhase(phase, analyzeCached(phase.measurements, noise))
             }
@@ -229,64 +231,121 @@ class PlantEffectsImpl(
             .mapToList(Dispatchers.IO).map { rows -> rows.mapTo(linkedSetOf()) { PlantId(it.id) } }
     }
 
-    override fun exportCsv(cmd: Cmd.ExportCsv) {
-        scope.launch(Dispatchers.IO) {
-            val msg: PlantsViewModel.UiText = try {
-                val out = deps.openOut(cmd.uri.value.toUri()) ?: return@launch emitEffect(
-                    ShowMessage(
-                        Resource(R.string.error_cannot_open_file)
-                    )
-                )
-                out.bufferedWriter(Charsets.UTF_8).use { it.write(toCsv(exportRows(database))) }
-                Resource(R.string.export_ready)
-            } catch (e: Exception) {
-                Resource(R.string.export_error, listOf(e.message.orEmpty()))
-            }
-            emitEffect(ShowMessage(msg))
-        }
+    override fun execute(cmd: Cmd): Unit = when (cmd) {
+        Cmd.None -> Unit
+        is Cmd.ExportCsv -> exportCsv(cmd)
+        is Cmd.ImportCsv -> importCsv(cmd)
+        is Cmd.SavePruning -> savePruning(cmd)
+        is Cmd.SaveRepotting -> saveRepotting(cmd)
+        is Cmd.SaveMeasurement -> saveMeasurement(cmd)
+        is Cmd.SaveWatering -> saveWatering(cmd)
+        is Cmd.SavePlant -> savePlant(cmd)
+        is Cmd.CopyPhoto -> copyPhoto(cmd)
+        is Cmd.DeletePhoto -> deletePhoto(cmd)
+        is Cmd.UpdatePlant -> updatePlant(cmd)
+        is Cmd.UpdateMeasurement -> updateMeasurement(cmd)
+        is Cmd.UpdateWatering -> updateWatering(cmd)
+        is Cmd.DeleteMeasurement -> deleteMeasurement(cmd)
+        is Cmd.DeleteWatering -> deleteWatering(cmd)
+        is Cmd.CopyMonth -> Unit
+        is Cmd.StartDeleteTimer -> startDeleteTimer(cmd)
+        is Cmd.CancelDeleteTimer -> cancelDeleteTimer(cmd)
+        is Cmd.DeletePlant -> deletePlant(cmd)
+        is Cmd.CopyPlantPhoto -> copyPlantPhoto(cmd)
+        is Cmd.SavePlantPhoto -> savePlantPhoto(cmd)
+        is Cmd.LoadEditingSpecies -> loadEditingSpecies(cmd)
+        is Cmd.LoadCreatingSpecies -> loadCreatingSpecies(cmd)
+        is Cmd.LoadFilterSpecies -> loadFilterSpecies(cmd)
+        is Cmd.LoadFilteredSpecies -> loadFilteredSpecies(cmd)
+        is Cmd.DeleteSpecies -> deleteSpecies(cmd)
+        is Cmd.InsertSpecies -> insertSpecies(cmd)
+        is Cmd.UpdateSpecies -> updateSpecies(cmd)
+        is Cmd.LoadStats -> loadStats(cmd)
+        is Cmd.GeneratePlantPdfReport -> savePdf(cmd)
     }
 
+    override fun exportCsv(cmd: Cmd.ExportCsv) {
+        scope.launch(Dispatchers.IO) {
+            val msg: UiText = eitherCatching({ it.message.orEmpty() }) {
+                deps.openOut(cmd.uri.value.toUri())
+            }
+                .flatMap { stream -> stream.toEither { "" } }
+                .flatMap { out ->
+                    eitherCatching({ it.message.orEmpty() }) {
+                        out.bufferedWriter(Charsets.UTF_8).use { writer ->
+                            writer.write(toCsv(exportRows(database)))
+                        }
+                    }
+                }
+                .fold(
+                    onLeft = { reason ->
+                        if (reason.isEmpty()) {
+                            UiText.Resource(R.string.error_cannot_open_file, emptyList())
+                        } else {
+                            UiText.Resource(R.string.export_error, listOf(reason))
+                        }
+                    },
+                    onRight = { UiText.Resource(R.string.export_ready, emptyList()) },
+                )
+
+            emitEffect(PlantEffect.ShowMessage(msg))
+        }
+    }
     override fun importCsv(cmd: Cmd.ImportCsv) {
         scope.launch(Dispatchers.IO) {
-            val msg: PlantsViewModel.UiText = try {
-                val input = deps.openIn(cmd.uri.value.toUri()) ?: return@launch emitEffect(
-                    ShowMessage(
-                        Resource(R.string.error_cannot_open_file)
-                    )
-                )
-                val text = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                val summary = importBackup(database, parseBackup(text))
-                Resource(
-                    R.string.import_success, listOf(
-                        summary.plantsAdded, summary.measurementsAdded, summary.measurementsSkipped
-                    )
-                )
-            } catch (e: Exception) {
-                Resource(R.string.import_error, listOf(e.message.orEmpty()))
+            val msg: UiText = eitherCatching({ it.message.orEmpty() }) {
+                deps.openIn(cmd.uri.value.toUri())
             }
-            emitEffect(ShowMessage(msg))
+                .flatMap { stream -> stream.toEither { "" } }
+                .flatMap { input ->
+                    eitherCatching({ it.message.orEmpty() }) {
+                        val text = input.bufferedReader(Charsets.UTF_8).use { reader -> reader.readText() }
+                        importBackup(database, parseBackup(text))
+                    }
+                }
+                .fold(
+                    onLeft = { reason ->
+                        if (reason.isEmpty()) {
+                            UiText.Resource(R.string.error_cannot_open_file, emptyList())
+                        } else {
+                            UiText.Resource(R.string.import_error, listOf(reason))
+                        }
+                    },
+                    onRight = { summary ->
+                        UiText.Resource(
+                            R.string.import_success,
+                            listOf(summary.plantsAdded, summary.measurementsAdded, summary.measurementsSkipped),
+                        )
+                    },
+                )
+
+            emitEffect(PlantEffect.ShowMessage(msg))
         }
     }
 
     override fun savePdf(cmd: Cmd.GeneratePlantPdfReport) {
         scope.launch {
-            try {
-                val uri = withContext(Dispatchers.IO) {
-                    val queries = database.plateauDatabaseQueries
-                    val plantId = cmd.plantId.value
-                    val summary = queries.selectPlantReportSummary(plantId).executeAsOneOrNull()
-                        ?: return@withContext null
-                    val timeline = queries.selectPlantCareTimeline(plantId).executeAsList()
-                    val photos = queries.selectPlantReportPhotos(plantId).executeAsList()
+            val result: Either<UiText?, Uri> = withContext(Dispatchers.IO) {
+                val queries = database.plateauDatabaseQueries
+                val plantId = cmd.plantId.value
 
-                    deps.generatePlantPdf(summary, timeline, photos)
-                } ?: return@launch
-
-                emitEffect(PlantsViewModel.PlantEffect.OpenOrSharePdf(uri))
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                emitEffect(ShowMessage(Resource(R.string.report_generation_error)))
+                eitherCatching<UiText?, _>({ UiText.Resource(R.string.report_generation_error, emptyList()) }) {
+                    queries.selectPlantReportSummary(plantId).executeAsOneOrNull()
+                }
+                    .flatMap { summary -> summary.toEither { null } }
+                    .flatMap { summary ->
+                        eitherCatching({ UiText.Resource(R.string.report_generation_error, emptyList()) }) {
+                            val timeline = queries.selectPlantCareTimeline(plantId).executeAsList()
+                            val photos = queries.selectPlantReportPhotos(plantId).executeAsList()
+                            deps.generatePlantPdf(summary, timeline, photos)
+                        }
+                    }
             }
+
+            result.fold(
+                onRight = { uri -> emitEffect(PlantEffect.OpenOrSharePdf(uri)) },
+                onLeft = { errorText -> errorText?.let { emitEffect(PlantEffect.ShowMessage(it)) } },
+            )
         }
     }
 
@@ -333,7 +392,14 @@ class PlantEffectsImpl(
             runCatching { deps.copyPhoto(cmd.uri.value.toUri()) }.onSuccess { path ->
                 dispatch(AddPhotoCopied(path))
             }.onFailure {
-                emitEffect(ShowMessage(Resource(R.string.error_failed_to_add_photo)))
+                emitEffect(
+                    PlantEffect.ShowMessage(
+                        UiText.Resource(
+                            R.string.error_failed_to_add_photo,
+                            emptyList()
+                        )
+                    )
+                )
             }
         }
     }
@@ -344,7 +410,14 @@ class PlantEffectsImpl(
                 dispatch(PlantIntent.Overview.PhotoCopied(cmd.plantId, path))
             }.onFailure { e ->
                 if (e is CancellationException) throw e
-                emitEffect(ShowMessage(Resource(R.string.error_failed_to_add_photo)))
+                emitEffect(
+                    PlantEffect.ShowMessage(
+                        UiText.Resource(
+                            R.string.error_failed_to_add_photo,
+                            emptyList()
+                        )
+                    )
+                )
             }
         }
     }
@@ -433,12 +506,6 @@ class PlantEffectsImpl(
         }
     }
 
-    override fun loadSpecies(cmd: Cmd.LoadSpecies) {
-        scope.launch {
-            dispatch(PlantIntent.Loaded.Species(loadSpecies()))
-        }
-    }
-
     override fun loadStats(cmd: Cmd.LoadStats) {
         scope.launch {
             val stats = withContext(Dispatchers.IO) {
@@ -483,14 +550,14 @@ class PlantEffectsImpl(
         }
     }
 
-    private suspend fun loadSpecies(): List<com.zghonnyk.domain.Species> =
+    private suspend fun loadSpecies(): List<Species> =
         withContext(Dispatchers.IO) {
             fetchAllSpecies(database).map { db -> db.toDomain() }
         }
 
     override fun updateMeasurement(cmd: Cmd.UpdateMeasurement) {
         persist(
-            errorText = Resource(R.string.error_measurement_exists_at_time),
+            errorText = UiText.Resource(R.string.error_measurement_exists_at_time, emptyList()),
             onSuccess = { dispatch(PlantIntent.EditingMeasurement.Saved) },
             block = {
                 updateMeasurement(
@@ -502,7 +569,7 @@ class PlantEffectsImpl(
 
     override fun updateWatering(cmd: Cmd.UpdateWatering) {
         persist(
-            errorText = Resource(R.string.error_failed_to_save_watering),
+            errorText = UiText.Resource(R.string.error_failed_to_save_watering, emptyList()),
             onSuccess = { dispatch(PlantIntent.EditingWatering.Saved) },
             block = {
                 updateWatering(
@@ -518,7 +585,7 @@ class PlantEffectsImpl(
     }
 
     private fun persist(
-        errorText: PlantsViewModel.UiText,
+        errorText: UiText,
         onSuccess: () -> Unit,
         block: () -> Unit,
     ) {
@@ -526,7 +593,7 @@ class PlantEffectsImpl(
             runCatching { withContext(Dispatchers.IO) { block() } }.onSuccess { onSuccess() }
                 .onFailure { e ->
                     if (e is CancellationException) throw e
-                    emitEffect(ShowMessage(errorText))
+                    emitEffect(PlantEffect.ShowMessage(errorText))
                 }
         }
     }
@@ -544,7 +611,7 @@ class PlantEffectsImpl(
     }
 
     override fun copyToClipboard(label: String, text: String) {
-        emitEffect(CopyToClipboard(label, text))
+        emitEffect(PlantEffect.CopyToClipboard(label, text))
     }
 
     override fun startDeleteTimer(cmd: Cmd.StartDeleteTimer) {
@@ -643,7 +710,14 @@ class PlantEffectsImpl(
                 )
             }.onFailure { e ->
                 if (e is CancellationException) throw e
-                emitEffect(ShowMessage(Resource(R.string.error_failed_to_delete_species)))
+                emitEffect(
+                    PlantEffect.ShowMessage(
+                        UiText.Resource(
+                            R.string.error_failed_to_delete_species,
+                            emptyList()
+                        )
+                    )
+                )
             }
         }
     }

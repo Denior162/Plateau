@@ -1,0 +1,17 @@
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+
+style:
+  UnusedPrivateMember:
+    ignoreAnnotated: ['Preview']
+  ReturnCount:
+    excludeGuardClauses: true
+
+performance:
+  SpreadOperator:
+    active: false
+
+complexity:
+  CyclomaticComplexMethod:
+    ignoreSimpleWhenEntries: true

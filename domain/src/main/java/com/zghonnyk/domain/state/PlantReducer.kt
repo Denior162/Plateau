@@ -1,6 +1,7 @@
 package com.zghonnyk.domain.state
 
 import com.zghonnyk.domain.AddPlantForm
+import com.zghonnyk.domain.Either
 import com.zghonnyk.domain.FilterDateField
 import com.zghonnyk.domain.MeasurementId
 import com.zghonnyk.domain.PlantFacts
@@ -8,6 +9,9 @@ import com.zghonnyk.domain.PlantFilter
 import com.zghonnyk.domain.PlantId
 import com.zghonnyk.domain.SpeciesFilter
 import com.zghonnyk.domain.SpeciesSelection
+import com.zghonnyk.domain.flatMap
+import com.zghonnyk.domain.fold
+import com.zghonnyk.domain.map
 import com.zghonnyk.domain.state.Cmd.CopyPlantPhoto
 import com.zghonnyk.domain.state.Cmd.DeleteMeasurement
 import com.zghonnyk.domain.state.Cmd.DeleteSpecies
@@ -38,6 +42,7 @@ import com.zghonnyk.domain.state.PlantState.PlantModal.LogWatering
 import com.zghonnyk.domain.state.PlantState.PlantModal.Pruning
 import com.zghonnyk.domain.state.PlantState.PlantModal.Repotting
 import com.zghonnyk.domain.state.PlantState.Species
+import com.zghonnyk.domain.toEither
 import com.zghonnyk.vector_zipper.VectorZipper
 import java.time.Instant
 import java.time.YearMonth
@@ -428,7 +433,7 @@ private fun updateOverview(state: S.Active, i: I.Overview): Next = on<Overview>(
             filter = SpeciesFilter.EMPTY,
             searchQuery = "",
             matchedIds = emptySet(),
-        ) emit Cmd.LoadSpecies
+        ).let { it emit LoadFilteredSpecies(it.sort, it.filter, it.searchQuery) }
 
         I.Overview.OpenStats -> S.Stats(
             parent = s,
@@ -523,11 +528,9 @@ fun String.toPositiveDoubleOrNull(): Double? =
     trim().takeIf { WEIGHT_REGEX.matches(it) }?.replace(',', '.')?.toDoubleOrNull()
         ?.takeIf { it.isFinite() && it > 0 }
 
-private fun parseOptionalWeight(raw: String): Result<Double?> =
-    if (raw.isBlank()) Result.success(null)
-    else raw.toPositiveDoubleOrNull()?.let { Result.success(it) } ?: Result.failure(
-        IllegalArgumentException()
-    )
+private fun parseOptionalWeight(raw: String): Either<Unit, Double?> =
+    if (raw.isBlank()) Either.Right(null)
+    else raw.toPositiveDoubleOrNull().toEither { }
 
 private fun measurementEdit(
     state: S.Active,
@@ -600,7 +603,7 @@ private fun updateEditingWatering(state: S.Active, i: I.EditingWatering): Next =
     on<EditWatering>(state) { s ->
         when (i) {
             is I.EditingWatering.Save -> parseOptionalWeight(i.volume).fold(
-                onSuccess = { volume ->
+                onRight = { volume ->
                     s emit Cmd.UpdateWatering(
                         wateringId = s.wateringId,
                         plantId = s.parent.plant.id,
@@ -609,7 +612,7 @@ private fun updateEditingWatering(state: S.Active, i: I.EditingWatering): Next =
                         volumeMl = volume,
                     )
                 },
-                onFailure = { just(s) },
+                onLeft = { just(s) },
             )
 
             I.EditingWatering.OpenDateTimePicker -> just(s.copy(isDateTimePickerOpen = true))
@@ -627,23 +630,26 @@ private fun updateEditingWatering(state: S.Active, i: I.EditingWatering): Next =
 private fun updateLoggingWatering(state: S.Active, i: I.LoggingWatering, now: Instant): Next =
     on<LogWatering>(state) { s ->
         when (i) {
-            is I.LoggingWatering.Save -> {
-                val volume = parseOptionalWeight(i.volume).getOrElse { return just(s) }
-                val weight = parseOptionalWeight(i.weight).getOrElse { return just(s) }
-                s.parent emit Cmd.SaveWatering(
-                    plantId = s.parent.focus.id,
-                    timestampMs = s.customTimestamp.epochMsOr(now),
-                    volume = volume,
-                    weightGrams = weight,
+            is I.LoggingWatering.Save -> parseOptionalWeight(i.volume)
+                .flatMap { volume ->
+                    parseOptionalWeight(i.weight).map { weight -> volume to weight }
+                }
+                .fold(
+                    onLeft = { just(s) },
+                    onRight = { (volume, weight) ->
+                        s.parent emit Cmd.SaveWatering(
+                            plantId = s.parent.focus.id,
+                            timestampMs = s.customTimestamp.epochMsOr(now),
+                            volume = volume,
+                            weightGrams = weight,
+                        )
+                    },
                 )
-            }
 
             I.LoggingWatering.OpenDateTimePicker -> just(s.copy(isDateTimePickerOpen = true))
             I.LoggingWatering.CloseDateTimePicker -> just(s.copy(isDateTimePickerOpen = false))
             is I.LoggingWatering.SetWateringTimestamp -> just(
-                s.copy(
-                    customTimestamp = i.timestamp, isDateTimePickerOpen = false
-                )
+                s.copy(customTimestamp = i.timestamp, isDateTimePickerOpen = false)
             )
         }
     }
@@ -651,21 +657,21 @@ private fun updateLoggingWatering(state: S.Active, i: I.LoggingWatering, now: In
 private fun updatePruning(state: S.Active, i: I.Pruning, now: Instant): Next =
     on<Pruning>(state) { s ->
         when (i) {
-            is I.Pruning.Save -> {
-                val removed = parseOptionalWeight(i.removedWeight).getOrElse { return just(s) }
-                s.parent emit Cmd.SavePruning(
-                    plantId = s.parent.focus.id,
-                    timestampMs = s.customTimestamp.epochMsOr(now),
-                    removedGrams = removed,
-                )
-            }
+            is I.Pruning.Save -> parseOptionalWeight(i.removedWeight).fold(
+                onLeft = { just(s) },
+                onRight = { removed ->
+                    s.parent emit Cmd.SavePruning(
+                        plantId = s.parent.focus.id,
+                        timestampMs = s.customTimestamp.epochMsOr(now),
+                        removedGrams = removed,
+                    )
+                },
+            )
 
             I.Pruning.OpenDateTimePicker -> just(s.copy(isDateTimePickerOpen = true))
             I.Pruning.CloseDateTimePicker -> just(s.copy(isDateTimePickerOpen = false))
             is I.Pruning.SetPruningTimestamp -> just(
-                s.copy(
-                    customTimestamp = i.timestamp, isDateTimePickerOpen = false
-                )
+                s.copy(customTimestamp = i.timestamp, isDateTimePickerOpen = false)
             )
         }
     }
@@ -673,26 +679,25 @@ private fun updatePruning(state: S.Active, i: I.Pruning, now: Instant): Next =
 private fun updateRepotting(state: S.Active, i: I.Repotting, now: Instant): Next =
     on<Repotting>(state) { s ->
         when (i) {
-            is I.Repotting.Save -> {
-                val weightAfter = parseOptionalWeight(i.weightAfter).getOrElse { return just(s) }
-                s.parent emit Cmd.SaveRepotting(
-                    plantId = s.parent.focus.id,
-                    timestampMs = s.customTimestamp.epochMsOr(now),
-                    potName = "${s.parent.focus.name} pot",
-                    weightAfterGrams = weightAfter,
-                )
-            }
+            is I.Repotting.Save -> parseOptionalWeight(i.weightAfter).fold(
+                onLeft = { just(s) },
+                onRight = { weightAfter ->
+                    s.parent emit Cmd.SaveRepotting(
+                        plantId = s.parent.focus.id,
+                        timestampMs = s.customTimestamp.epochMsOr(now),
+                        potName = "${s.parent.focus.name} pot",
+                        weightAfterGrams = weightAfter,
+                    )
+                },
+            )
 
             I.Repotting.OpenDateTimePicker -> just(s.copy(isDateTimePickerOpen = true))
             I.Repotting.CloseDateTimePicker -> just(s.copy(isDateTimePickerOpen = false))
             is I.Repotting.SetRepottingTimestamp -> just(
-                s.copy(
-                    customTimestamp = i.timestamp, isDateTimePickerOpen = false
-                )
+                s.copy(customTimestamp = i.timestamp, isDateTimePickerOpen = false)
             )
         }
     }
-
 fun canSaveName(name: String): Boolean = name.trim().isNotEmpty()
 
 private fun updateEditingPlant(state: S.Active, i: I.EditingPlant): Next =

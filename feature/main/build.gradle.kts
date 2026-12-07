@@ -1,6 +1,8 @@
 plugins {
     id("com.android.library")
     alias(libs.plugins.kotlin.compose)
+    id("io.gitlab.arturbosch.detekt")
+
 }
 
 android {

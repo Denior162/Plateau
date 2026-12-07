@@ -1,6 +1,5 @@
 package com.zghonnyk.ui.theme
 
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -8,57 +7,36 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-private const val BASE_DP = 8
-private const val STEPS_COUNT = 8
+internal const val BASE_DP = 8
 
-private val FIB_STEPS: List<Dp> = generateSequence(1 to 1) { (a, b) -> b to a + b }
-    .map { (a, _) -> (a * BASE_DP).dp }
-    .take(STEPS_COUNT)
-    .toList()
+private object FibDefaults {
+    private val steps = generateSequence(1 to 2) { (a, b) -> b to a + b }
+        .map { (a, _) -> (a * BASE_DP).dp }
+        .iterator()
 
-private const val MIN_NEST_INDEX = 2
-
-@Immutable
-class Nest(val index: Int) {
-    init {
-        require(index >= MIN_NEST_INDEX) { "Index $index is too small for nesting" }
-    }
-
-    val inner: Dp = FIB_STEPS[index - 1]
-
-    val innerShape = RoundedCornerShape(inner)
+    val small: Dp = steps.next()      // 8.dp
+    val medium: Dp = steps.next()     // 16.dp
+    val large: Dp = steps.next()      // 24.dp
+    val extraLarge: Dp = steps.next() // 40.dp
+    val huge: Dp = steps.next()       // 64.dp
+    val massive: Dp = steps.next()    // 104.dp
+    val gigantic: Dp = steps.next()   // 168.dp
 }
 
 @Immutable
 data class Spacing(
     val none: Dp = 0.dp,
     val extraSmall: Dp = (BASE_DP / 2).dp,
-    val small: Dp = FIB_STEPS[1],
-    val medium: Dp = FIB_STEPS[2],
-    val large: Dp = FIB_STEPS[3],
-    val extraLarge: Dp = FIB_STEPS[4],
-    val huge: Dp = FIB_STEPS[5],
-    val massive: Dp = FIB_STEPS[6],
-    val gigantic: Dp = FIB_STEPS[7],
+    val small: Dp = FibDefaults.small,
+    val medium: Dp = FibDefaults.medium,
+    val large: Dp = FibDefaults.large,
+    val extraLarge: Dp = FibDefaults.extraLarge,
+    val huge: Dp = FibDefaults.huge,
+    val massive: Dp = FibDefaults.massive,
+    val gigantic: Dp = FibDefaults.gigantic,
 )
 
-private val DEFAULT_SPACING = Spacing(
-    none = 0.dp,
-    extraSmall = (BASE_DP / 2).dp,
-    small = FIB_STEPS[1],
-    medium = FIB_STEPS[2],
-    large = FIB_STEPS[3],
-    extraLarge = FIB_STEPS[4],
-    huge = FIB_STEPS[5],
-    massive = FIB_STEPS[6],
-    gigantic = FIB_STEPS[7],
-)
-
-val LocalSpacing = staticCompositionLocalOf { DEFAULT_SPACING }
-
-private tailrec fun fib8Step(remaining: UInt, current: Int, next: Int): Int =
-    if (remaining == 0u) current
-    else fib8Step(remaining - 1u, next, current + next)
+val LocalSpacing = staticCompositionLocalOf { Spacing() }
 
 val spacing: Spacing
     @Composable

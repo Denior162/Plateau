@@ -147,9 +147,8 @@ private fun NestScope<S<S<L0>>>.PlantPhotoPickerSection(
     }
 
     NestRow(
-        alignment = Alignment.CenterHorizontally,
         modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         AddPlantPhotoButton(onClick = launchPicker)
 

@@ -438,7 +438,6 @@ data class DryingConfig(
     val epsilon: Double = 1.0,
     val confidence: Double = 0.99,
     val displayStepGrams: Double = 1.0,
-    // В Analysis.kt не используются; удалить, если не нужны в других файлах
     val confidenceFactor: Double = 3.0,
     val sigmaFloor: Double = 5.0,
     val growthUncertaintyPerDay: Double = 2.0

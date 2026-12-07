@@ -2,6 +2,8 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     id("app.cash.sqldelight")
+    id("io.gitlab.arturbosch.detekt")
+
 }
 
 android {
@@ -16,8 +18,8 @@ android {
         applicationId = "com.zghonnyk.plateau"
         minSdk = 30
         targetSdk = 37
-        versionCode = 17
-        versionName = "1.0.17"
+        versionCode = 18
+        versionName = "1.0.18"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

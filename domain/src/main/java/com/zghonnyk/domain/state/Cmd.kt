@@ -55,9 +55,6 @@ sealed interface Cmd {
 
     data object LoadEditingSpecies : Cmd
     data object LoadCreatingSpecies : Cmd
-
-    data object LoadSpecies : Cmd
-
     data class LoadFilteredSpecies(
         val sort: SpeciesSort,
         val filter: SpeciesFilter,

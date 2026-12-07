@@ -69,7 +69,6 @@ fun BackAwareAppRoot(
     uiPlants: Map<PlantId, PlantUi>,
     pendingDeletes: List<PendingDelete>,
     onIntent: (PlantIntent) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_START) { onIntent(PlantIntent.Refresh) }
     BackHandler(enabled = state is PlantState.Active && state.canGoBack) {
@@ -80,7 +79,6 @@ fun BackAwareAppRoot(
         uiPlants = uiPlants,
         pendingDeletes = pendingDeletes,
         onIntent = onIntent,
-        modifier = modifier,
     )
 }
 
@@ -90,9 +88,8 @@ fun AppRoot(
     uiPlants: Map<PlantId, PlantUi>,
     pendingDeletes: List<PendingDelete>,
     onIntent: (PlantIntent) -> Unit,
-    modifier: Modifier = Modifier,
 ) = when (state) {
-    is PlantState.DBUninitialized -> LoadingScreen(modifier)
+    is PlantState.DBUninitialized -> LoadingScreen()
 
     is PlantState.Active -> ActiveHost(
         state = state,
@@ -103,9 +100,9 @@ fun AppRoot(
 }
 
 @Composable
-private fun LoadingScreen(modifier: Modifier) = Surface {
+private fun LoadingScreen() = Surface {
     Column(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) { CircularProgressIndicator() }

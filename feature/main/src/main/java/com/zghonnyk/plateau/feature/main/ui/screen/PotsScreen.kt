@@ -79,7 +79,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -108,13 +107,13 @@ import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.Level
 import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.NestButton
 import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.NestCard
 import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.NestGroupRow
+import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.NestLeaf
 import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.NestRoot
 import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.NestScope
 import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.S
 import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.inner
 import com.zghonnyk.plateau.feature.main.ui.nesting_experiments.nestPaddingHorizontal
 import com.zghonnyk.plateau.feature.main.ui.state.PlantUi
-import com.zghonnyk.ui.theme.Nest
 import com.zghonnyk.ui.theme.spacing
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -184,7 +183,7 @@ fun PotsScreen(
             )
         },
         floatingActionButton = {
-            Column() {
+            Column {
                 FilledIconButton(onClick = onOpenStats) {
                     Icon(
                         painter = painterResource(R.drawable.analytics),
@@ -538,16 +537,6 @@ private fun DateRangeRow(
     }
 }
 
-private fun filterPlants(plants: List<PlantUi>, query: CharSequence): List<PlantUi> =
-    if (query.isBlank()) plants
-    else plants.filter {
-        it.name.contains(query, ignoreCase = true) || it.latinName.contains(
-            query, ignoreCase = true
-        )
-    }
-
-private val SEARCH_PHOTO_NEST = Nest(2)
-
 @Composable
 private fun PlantSearchResults(
     plants: List<PlantUi>,
@@ -575,20 +564,22 @@ private fun PlantSearchResults(
             ListItem(
                 modifier = Modifier
                     .clip(MaterialTheme.shapes.medium)
-                                .clickable { onSelect(plant.id) },
+                    .clickable { onSelect(plant.id) },
                 leadingContent = {
-                                rememberPhotoFile(plant.plantPhoto)?.let {
-                                    PlantPhoto(it, spacing.large, SEARCH_PHOTO_NEST.innerShape)
-                                }
-                            },
+                    rememberPhotoFile(plant.plantPhoto)?.let { file ->
+                        NestLeaf {
+                            PlantPhoto(file, spacing.large)
+                        }
+                    }
+                },
                 supportingContent = { Text(highlightQuery(plant.latinName, query)) },
                 colors = ListItemDefaults.colors(
-                                containerColor = if (isMatched) {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    Color.Transparent
-                                }
-                            ),
+                    containerColor = if (isMatched) {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    } else {
+                        Color.Transparent
+                    }
+                ),
                 content = { Text(highlightQuery(plant.name, query)) },
             )
         }
@@ -724,7 +715,7 @@ private fun <P : Level> NestScope<S<P>>.AddPhotoButton(
 }
 
 @Composable
-private fun PlantPhoto(file: File, size: Dp, shape: Shape) = AsyncImage(
+fun <P : Level> NestScope<S<P>>.PlantPhoto(file: File, size: Dp) = AsyncImage(
     model = file,
     contentDescription = null,
     contentScale = ContentScale.Crop,
@@ -744,14 +735,13 @@ fun NestScope<L3>.PlantItem(
     onDelete: () -> Unit,
     onUndoDelete: () -> Unit,
     onAddPhoto: (Uri) -> Unit,
-    modifier: Modifier,
-) = NestGroupRow(Alignment.Start, modifier, Alignment.CenterVertically) { s ->
+    modifier: Modifier = Modifier,
+) = NestGroupRow(modifier = modifier) { s ->
     val active = state is PlantCardState.Default
 
     if (photoFile == null) s.AddPhotoButton(onPicked = onAddPhoto, enabled = active)
 
-    NestCard(
-        s = s,
+    s.NestCard(
         onClick = onSelect,
         enabled = active,
         colors = plantCardColors(
@@ -759,9 +749,9 @@ fun NestScope<L3>.PlantItem(
             isMatched = isMatched,
         ),
         modifier = Modifier.weight(1f),
-    ) { _ ->
-        s.NestGroupRow(Alignment.Start, Modifier.fillMaxWidth(), Alignment.CenterVertically) { l1 ->
-            if (photoFile != null) PlantPhoto(photoFile, spacing.huge, l1.shape)
+    ) {
+        NestGroupRow(modifier = Modifier.fillMaxWidth()) {
+            if (photoFile != null) PlantPhoto(photoFile, spacing.huge)
             Column(Modifier.weight(1f)) {
                 Text(plant.name, style = MaterialTheme.typography.bodyLarge)
                 Text(plant.latinName, style = MaterialTheme.typography.bodyMedium)
@@ -795,7 +785,7 @@ fun NestScope<L3>.PlantItem(
             ) { Icon(painterResource(R.drawable.delete), stringResource(R.string.cd_delete_plant)) }
         }
 
-        is PlantCardState.Deletion -> s.NestButton(onClick = onUndoDelete, modifier = Modifier) {
+        is PlantCardState.Deletion -> s.NestButton(onClick = onUndoDelete) {
             Text(stringResource(R.string.undo_delete))
         }
     }
