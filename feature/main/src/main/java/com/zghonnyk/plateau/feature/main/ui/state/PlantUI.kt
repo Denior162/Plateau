@@ -32,7 +32,9 @@ data class PlantUi(
     val moisture: MoistureReading?,
     val prediction: Prediction?,
     val timeline: List<TimelineEntry>,
+    val saturation: Double?,
     val plantPhoto: String?
+
 ){
     val hasAnyCareHistory: Boolean
         get() = records.isNotEmpty() || hasWatering || timeline.isNotEmpty()

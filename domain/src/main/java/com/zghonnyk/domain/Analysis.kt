@@ -6,6 +6,7 @@ import kotlin.math.atan
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.ln
 import kotlin.math.min
 import kotlin.math.pow
@@ -14,6 +15,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 
 const val MILLIS_PER_DAY = 86_400_000.0
 private const val GRID_DECADES = 3.5
@@ -90,13 +92,19 @@ sealed interface MoistureReading {
     data class Range(
         val low: Double, val high: Double, override val tare: Tare
     ) : MoistureReading
+
+    data class AtLeast(val percent: Double, override val tare: Tare) : MoistureReading
 }
+
+private const val AT_LEAST_PREFIX = "≥ "
 
 fun MoistureReading.percentInt(): String = when (this) {
     is MoistureReading.Exact -> percent.roundToInt().toString()
     is MoistureReading.Range -> low.roundToInt().let { l ->
         high.roundToInt().let { h -> if (l == h) "$l" else "$l–$h" }
     }
+
+    is MoistureReading.AtLeast -> "$AT_LEAST_PREFIX${floor(percent).toInt()}"
 }
 
 private infix fun Instant.daysSince(origin: Instant): Double =
@@ -227,7 +235,6 @@ sealed interface DryingForecast {
     data class ConstantRate(
         override val recommendedInterval: Duration?, val rateGramsPerDay: Double
     ) : DryingForecast
-
     sealed interface Active : DryingForecast {
         val currentRate: Double
         val daysUntilPlateau: Int
@@ -440,7 +447,9 @@ data class DryingConfig(
     val displayStepGrams: Double = 1.0,
     val confidenceFactor: Double = 3.0,
     val sigmaFloor: Double = 5.0,
-    val growthUncertaintyPerDay: Double = 2.0
+    val growthUncertaintyPerDay: Double = 2.0,
+    val drainageSettle: Duration = 6.hours,
+    val capacityQuantile: Double = 0.5
 )
 
 private fun linearSlope(days: List<Double>, weights: List<Double>): Double? =

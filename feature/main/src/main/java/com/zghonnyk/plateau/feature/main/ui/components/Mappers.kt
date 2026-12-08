@@ -3,6 +3,8 @@ package com.zghonnyk.plateau.feature.main.ui.components
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import com.zghonnyk.domain.AnalyzedPhase
+import com.zghonnyk.domain.DryWeightCalibration
 import com.zghonnyk.domain.DryingConfig
 import com.zghonnyk.domain.DryingForecast
 import com.zghonnyk.domain.Measurement
@@ -10,7 +12,9 @@ import com.zghonnyk.domain.PlantFacts
 import com.zghonnyk.domain.PotType
 import com.zghonnyk.domain.SpeciesOrigin
 import com.zghonnyk.domain.WateringMethod
+import com.zghonnyk.domain.capacity
 import com.zghonnyk.domain.daysUntilPlateauAt
+import com.zghonnyk.domain.dryReference
 import com.zghonnyk.domain.predictWeight
 import com.zghonnyk.domain.withRates
 import com.zghonnyk.plateau.feature.main.R
@@ -62,7 +66,23 @@ fun PlantFacts.toUi(now: Instant, epsilon: Double, zoneId: ZoneId, config: Dryin
     prediction = predictWeight(history = activeMeasurements, at = now, config = config),
     timeline = timeline,
     plantPhoto = plantPhoto,
+    saturation = saturation
 )
+
+fun plantSaturation(
+    phases: List<AnalyzedPhase>,
+    calibrations: List<DryWeightCalibration>,
+    config: DryingConfig
+): Double? =
+    dryReference(phases, calibrations)?.let { dry ->
+        phases.capacity(dry, config)?.let { capacity ->
+            phases.lastOrNull()?.phase?.measurements?.lastOrNull()
+                ?.let { saturation(it.weightGrams, dry, capacity) }
+        }
+    }
+
+fun saturation(wet: Double, dry: Double, capacity: Double?): Double? =
+    capacity?.takeIf { it > 0.0 }?.let { ((wet - dry) / it).coerceIn(0.0, 1.0) }
 
 @Composable
 fun PotType.displayLabel() = stringResource(

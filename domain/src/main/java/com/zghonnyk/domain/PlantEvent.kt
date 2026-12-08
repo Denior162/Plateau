@@ -1,8 +1,12 @@
 package com.zghonnyk.domain
 
+import java.time.Instant
+import kotlin.math.roundToInt
+import kotlin.time.toJavaDuration
+
 sealed interface PhaseStart {
     data object First : PhaseStart
-    data object Watering : PhaseStart
+    data class Watering(val at: Instant) : PhaseStart
     data class Pruning(val removedGrams: Double?) : PhaseStart
     data class Repotting(val potId: PotId?) : PhaseStart
 }
@@ -21,15 +25,9 @@ typealias History = List<Epoch>
 private fun <T> List<T>.mapLast(f: (T) -> T): List<T> = dropLast(1) + f(last())
 private fun Epoch.mapLastPhase(f: (Phase) -> Phase): Epoch = Epoch(phases.mapLast(f))
 
-fun List<Phase>.activeMeasurements(): List<Measurement> =
-    this.lastOrNull()?.measurements ?: emptyList()
-
-fun List<Phase>.allMeasurementsFlattened(): List<Measurement> =
-    this.flatMap { it.measurements }
-
 private fun PhaseStart.rank(): Int = when (this) {
     PhaseStart.First -> 0
-    PhaseStart.Watering -> 1
+    is PhaseStart.Watering -> 1
     is PhaseStart.Pruning -> 2
     is PhaseStart.Repotting -> 3
 }
@@ -80,7 +78,7 @@ fun splitIntoPhases(
                 }
             }
             is WateringEvent -> {
-                val start = PhaseStart.Watering
+                val start = PhaseStart.Watering(event.timestamp)
                 if (lastPhase.measurements.isEmpty()) {
                     acc.dropLast(1) + lastPhase.copy(startedBy = start)
                 } else {
@@ -162,3 +160,25 @@ private fun eventEntries(events: List<PlantTemporalEvent>): List<TimelineEntry> 
             else -> null
         }
     }
+private fun Phase.settledWeight(settle: kotlin.time.Duration): Double? =
+    (startedBy as? PhaseStart.Watering)?.let { watering ->
+        measurements.firstOrNull { it.timestamp >= watering.at.plus(settle.toJavaDuration()) }
+            ?.weightGrams
+    }
+
+private fun List<Double>.quantile(q: Double): Double? =
+    sorted().let { s -> s.getOrNull(((s.size - 1) * q).roundToInt()) }
+
+fun dryReference(
+    phases: List<AnalyzedPhase>, calibrations: List<DryWeightCalibration>
+): Double? =
+    calibrations.maxByOrNull { it.timestamp }?.calibratedWeightGrams
+        ?: phases.dropLast(1).lastOrNull { it.forecast is DryingForecast.Active }
+            ?.let { (it.forecast as DryingForecast.Active).expFit.plateauWeight }
+        ?: phases.flatMap { it.phase.measurements }.minOfOrNull { it.weightGrams }
+
+fun List<AnalyzedPhase>.capacity(dry: Double, config: DryingConfig): Double? =
+    mapNotNull { it.phase.settledWeight(config.drainageSettle) }
+        .map { it - dry }
+        .filter { it > 0.0 }
+        .quantile(config.capacityQuantile)

@@ -42,37 +42,37 @@ data class Species(
 data class Pot(
     val id: PotId,
     val name: String,
-    val material: String? = null,
-    val volumeMl: Int? = null,
-    val diameterCm: Double? = null,
+    val material: String? ,
+    val volumeMl: Int? ,
+    val diameterCm: Double? ,
     val hasDrainage: Boolean,
-    val tareWeightGrams: Double? = null
+    val tareWeightGrams: Double?
 )
 
 data class Substrate(
     val id: SubstrateId,
     val name: String,
-    val perliteRatioPct: Double? = null,
-    val soilRatioPct: Double? = null,
-    val description: String? = null
+    val perliteRatioPct: Double? ,
+    val soilRatioPct: Double? ,
+    val description: String?
 )
 
 data class Location(
     val id: LocationId,
     val roomName: String,
-    val lightExposure: String? = null,
-    val avgHumidityNote: String? = null
+    val lightExposure: String? ,
+    val avgHumidityNote: String?
 )
 
 data class Plant(
     val id: PlantId,
     val name: String,
-    val speciesId: SpeciesId? = null,
-    val potId: PotId? = null,
-    val substrateId: SubstrateId? = null,
-    val locationId: LocationId? = null,
-    val acquiredDate: LocalDate? = null,
-    val notes: String? = null
+    val speciesId: SpeciesId? ,
+    val potId: PotId? ,
+    val substrateId: SubstrateId? ,
+    val locationId: LocationId? ,
+    val acquiredDate: LocalDate? ,
+    val notes: String?
 )
 
 sealed interface PlantTemporalEvent {
@@ -91,8 +91,8 @@ data class WateringEvent(
     val id: WateringEventId,
     override val plantId: PlantId,
     override val timestamp: Instant,
-    val waterVolumeMl: Double? = null,
-    val notes: String? = null
+    val waterVolumeMl: Double?,
+    val notes: String?
 ) : PlantTemporalEvent
 
 data class DryWeightCalibration(
@@ -100,7 +100,7 @@ data class DryWeightCalibration(
     override val plantId: PlantId,
     override val timestamp: Instant,
     val calibratedWeightGrams: Double,
-    val method: String? = null
+    val method: String?
 ) : PlantTemporalEvent
 
 data class RepottingEvent(
@@ -114,8 +114,8 @@ data class PruningEvent(
     val id: PruningEventId,
     override val plantId: PlantId,
     override val timestamp: Instant,
-    val removedGrams: Double? = null,
-    val notes: String? = null
+    val removedGrams: Double? ,
+    val notes: String?
 ) : PlantTemporalEvent
 
 sealed interface TimelineEntry {
@@ -176,6 +176,7 @@ data class PlantFacts(
     val moisture: MoistureReading?,
     val timeline: List<TimelineEntry>,
     val plantPhoto: String?,
+    val saturation: Double?,
 )
 
 

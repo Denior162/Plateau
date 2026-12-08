@@ -39,7 +39,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -67,11 +66,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.zghonnyk.domain.DryingForecast
 import com.zghonnyk.domain.MeasurementId
-import com.zghonnyk.domain.MoistureReading
 import com.zghonnyk.domain.SpeciesName
 import com.zghonnyk.domain.percentInt
 import com.zghonnyk.domain.state.PlantIntent
@@ -91,8 +90,6 @@ import com.zghonnyk.plateau.feature.main.ui.state.placeholderText
 import com.zghonnyk.ui.theme.spacing
 import java.time.Instant
 import java.time.YearMonth
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 import androidx.compose.material3.MaterialTheme as Theme
 
@@ -122,7 +119,7 @@ fun PlantScreen(
                     onClose = { onIntent(PlantIntent.Back) },
                     plantName = plant.name,
                     plantSpecies = plant.species,
-                    moisture = plant.moisture,
+                    saturation = plant.saturation,
                 )
             },
             bottomBar = {
@@ -918,26 +915,27 @@ fun RecordCard(record: RecordUiModel, onEdit: () -> Unit, onRemove: () -> Unit) 
 private const val COMMISSIONER_MIN_WGHT = 200f
 private const val COMMISSIONER_MAX_WGHT = 900f
 private const val COMMISSIONER_DEFAULT_WGHT = 400
+private const val COMMISSIONER_WGHT_STEP = 50
 private const val COMMISSIONER_FLAR = 0f
 private const val COMMISSIONER_VOLM = 0f
 private const val COMMISSIONER_SLNT = 0f
 
-private fun MoistureReading?.toCommissionerWeight(): Int {
-    val percent = when (this) {
-        is MoistureReading.Exact -> percent
-        is MoistureReading.Range -> (low + high) / 2.0
-        null -> return COMMISSIONER_DEFAULT_WGHT
-    }
+private fun Int.snapToStep(): Int =
+    ((this.toFloat() / COMMISSIONER_WGHT_STEP).roundToInt() * COMMISSIONER_WGHT_STEP)
+        .coerceIn(COMMISSIONER_MIN_WGHT.roundToInt(), COMMISSIONER_MAX_WGHT.roundToInt())
+
+private fun Double?.toCommissionerWeight(): Int {
+    val fraction = this?.toFloat()?.coerceIn(0f, 1f) ?: return COMMISSIONER_DEFAULT_WGHT
     return lerp(
         start = COMMISSIONER_MIN_WGHT,
         stop = COMMISSIONER_MAX_WGHT,
-        fraction = (percent.toFloat() / 100f).coerceIn(0f, 1f)
-    ).roundToInt()
+        fraction = fraction,
+    ).roundToInt().snapToStep()
 }
 
 @Composable
-private fun rememberCommissionerFont(moisture: MoistureReading?): Pair<FontFamily, FontWeight> {
-    val wght = moisture.toCommissionerWeight()
+private fun rememberCommissionerFont(saturation: Double?): Pair<FontFamily, FontWeight> {
+    val wght = saturation.toCommissionerWeight()
 
     return remember(wght) {
         val weight = FontWeight(wght)
@@ -963,9 +961,9 @@ fun PlantAppBar(
     onClose: () -> Unit,
     plantName: String,
     plantSpecies: SpeciesName,
-    moisture: MoistureReading?,
+    saturation: Double?
 ) {
-    val (commissionerFamily, commissionerWeight) = rememberCommissionerFont(moisture)
+    val (commissionerFamily, commissionerWeight) = rememberCommissionerFont(saturation)
 
     LargeFlexibleTopAppBar(
         title = {
@@ -999,57 +997,39 @@ fun GoUpButton(goUpAction: () -> Unit) = TextButton(goUpAction) {
     Text("To Pots")
 }
 
+@Preview(showBackground = true)
 @Composable
-fun EditMeasurementDialog(
-    state: PlantState.PlantModal.EditMeasurement, onIntent: (PlantIntent) -> Unit
-) {
-    val weightInput = rememberTextFieldState()
-    val formattedDate = remember(state.timestamp) {
-        DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm").withZone(ZoneId.systemDefault())
-            .format(state.timestamp)
-    }
-
-    AlertDialog(
-        onDismissRequest = { onIntent(PlantIntent.Back) },
-        title = { Text(stringResource(R.string.history_edit_measurement)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(spacing.small)) {
-                OutlinedTextField(
-                    state = weightInput,
-                    label = { Text(stringResource(R.string.history_weight_label)) },
-                    modifier = Modifier.fillMaxWidth(),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-                OutlinedButton(onClick = { onIntent(PlantIntent.EditingMeasurement.OpenDateTimePicker) }) {
-                    Icon(painterResource(R.drawable.edit_calendar), contentDescription = null)
-                    Text(formattedDate)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = {
-                onIntent(
-                    PlantIntent.EditingMeasurement.Save(
-                        weightInput.text.toString()
-                    )
-                )
-            }) { Text(stringResource(R.string.save_button)) }
-        },
-        dismissButton = {
-            TextButton(onClick = { onIntent(PlantIntent.Back) }) {
-                Text(
-                    stringResource(
-                        R.string.cancel_button
-                    )
-                )
-            }
-        },
-    )
-    if (state.isDateTimePickerOpen) {
-        MeasurementDateTimePicker(
-            onDismiss = { onIntent(PlantIntent.EditingMeasurement.CloseDateTimePicker) },
-            onDateTimeSelected = { onIntent(PlantIntent.EditingMeasurement.SetTimestamp(it)) },
-        )
+private fun PlantAppBarPreview() {
+    MaterialTheme {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            PlantAppBar(
+                scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
+                onClose = {},
+                plantName = "Монстера Ґанзія",
+                plantSpecies = SpeciesName.Known("Monstera deliciosa"),
+                saturation = 0.0,
+            )
+            PlantAppBar(
+                scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
+                onClose = {},
+                plantName = "Їжачок єдиний",
+                plantSpecies = SpeciesName.Known("Echinocactus grusonii"),
+                saturation = 0.5,
+            )
+            PlantAppBar(
+                scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
+                onClose = {},
+                plantName = "Заміокулькас",
+                plantSpecies = SpeciesName.Known("Zamioculcas zamiifolia"),
+                saturation = 1.0,
+            )
+            PlantAppBar(
+                scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(),
+                onClose = {},
+                plantName = "Без калибровки",
+                plantSpecies = SpeciesName.Unknown,
+                saturation = null,
+            )
+        }
     }
 }

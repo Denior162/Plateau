@@ -63,6 +63,7 @@ import com.zghonnyk.plateau.domain.importBackup
 import com.zghonnyk.plateau.domain.parseBackup
 import com.zghonnyk.plateau.domain.toCsv
 import com.zghonnyk.plateau.feature.main.R
+import com.zghonnyk.plateau.feature.main.ui.components.plantSaturation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -207,6 +208,11 @@ class PlantEffectsImpl(
                 moisture = analyzedPhases.latestMoisture(pot),
                 timeline = timeline(emptyList(), emptyList()),
                 plantPhoto = row.photo_path,
+                saturation = plantSaturation(
+                    phases = analyzedPhases,
+                    config = config,
+                    calibrations = emptyList() //TODO
+                ),
             )
         }
 
