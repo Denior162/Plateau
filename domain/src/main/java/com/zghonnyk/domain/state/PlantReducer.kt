@@ -589,8 +589,8 @@ private fun updateAddingMeasurement(state: S.Active, i: I.AddingMeasurement, now
                 )
             }
 
-            I.AddingMeasurement.OpenDateTimePicker -> just(s.copy(isDateTimePickerOpen = true))
-            I.AddingMeasurement.CloseDateTimePicker -> just(s.copy(isDateTimePickerOpen = false))
+            I.AddingMeasurement.OpenDateTimePicker -> just(openPicker(s))
+            I.AddingMeasurement.CloseDateTimePicker -> just(closePicker(s))
             is I.AddingMeasurement.SetMeasurementTimestamp -> just(
                 s.copy(
                     customTimestamp = i.timestamp, isDateTimePickerOpen = false
@@ -598,6 +598,9 @@ private fun updateAddingMeasurement(state: S.Active, i: I.AddingMeasurement, now
             )
         }
     }
+
+private fun openPicker(s: AddMeasurement): AddMeasurement = s.copy(isDateTimePickerOpen = true)
+private fun closePicker(s: AddMeasurement): AddMeasurement = s.copy(isDateTimePickerOpen = false)
 
 private fun updateEditingWatering(state: S.Active, i: I.EditingWatering): Next =
     on<EditWatering>(state) { s ->
@@ -867,7 +870,6 @@ private fun S.Active.withPlants(plants: List<PlantFacts>): S.Active = when (this
     is Plant -> refocused(plants)
     is HistoryMeas -> parent.rebased(plants) { copy(parent = it) }
     is HistoryWaters -> parent.rebased(plants) { copy(parent = it) }
-
     is AddMeasurement -> parent.rebased(plants) { copy(parent = it) }
     is LogWatering -> parent.rebased(plants) { copy(parent = it) }
     is EditMeasurement -> parent.rebased(plants) { copy(parent = it) }

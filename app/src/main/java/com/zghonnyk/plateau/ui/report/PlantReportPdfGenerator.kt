@@ -4,16 +4,17 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
-import android.net.Uri
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import androidx.core.graphics.toColorInt
 import androidx.core.graphics.withTranslation
+import androidx.core.net.toUri
 import com.zghonnyk.plateau.data.db.SelectPlantCareTimeline
 import com.zghonnyk.plateau.data.db.SelectPlantReportPhotos
 import com.zghonnyk.plateau.data.db.SelectPlantReportSummary
@@ -35,45 +36,45 @@ class PlantReportPdfGenerator(private val context: Context) {
     private val dateTimeFormat = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault())
 
     private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#1B3B2B")
+        color = "#1B3B2B".toColorInt()
         textSize = 18f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
     private val sectionPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#244D38")
+        color = "#244D38".toColorInt()
         textSize = 13f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
     private val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#1F2421")
+        color = "#1F2421".toColorInt()
         textSize = 10f
     }
 
     private val boldBodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#1F2421")
+        color = "#1F2421".toColorInt()
         textSize = 10f
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }
 
     private val mutedPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#5C6B63")
+        color = "#5C6B63".toColorInt()
         textSize = 9f
     }
 
     private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#D0DDD6")
+        color = "#D0DDD6".toColorInt()
         strokeWidth = 1f
     }
 
     private val headerBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#EAF2EE")
+        color = "#EAF2EE".toColorInt()
         style = Paint.Style.FILL
     }
 
     private val zebraBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#F7FAF8")
+        color = "#F7FAF8".toColorInt()
         style = Paint.Style.FILL
     }
 
@@ -107,23 +108,22 @@ class PlantReportPdfGenerator(private val context: Context) {
             }
         }
 
+        fun drawSectionTitle(title: String, spacingAfter: Float = 8f) {
+            ensureSpace(50f)
+            y += drawWrappedText(canvas, title, sectionPaint, margin, y, contentWidth) + spacingAfter
+        }
+
+        fun drawDivider(spacingAfter: Float = 14f) {
+            y += 10f
+            canvas.drawLine(margin, y, pageWidth - margin, y, dividerPaint)
+            y += spacingAfter
+        }
+
         // 1. Заголовок отчёта
         y += drawWrappedText(
             canvas,
             context.getString(R.string.report_title),
             titlePaint,
-            margin,
-            y,
-            contentWidth
-        ) + 4f
-
-        y += drawWrappedText(
-            canvas,
-            context.getString(
-                R.string.report_generated_at,
-                dateTimeFormat.format(Date())
-            ),
-            mutedPaint,
             margin,
             y,
             contentWidth
@@ -178,20 +178,10 @@ class PlantReportPdfGenerator(private val context: Context) {
             y += h
         }
 
-        y += 10f
-        canvas.drawLine(margin, y, pageWidth - margin, y, dividerPaint)
-        y += 14f
+        drawDivider()
 
         // 3. Сводные показатели (SQL агрегации)
-        ensureSpace(90f)
-        y += drawWrappedText(
-            canvas,
-            context.getString(R.string.report_section_summary),
-            sectionPaint,
-            margin,
-            y,
-            contentWidth
-        ) + 8f
+        drawSectionTitle(context.getString(R.string.report_section_summary))
 
         val gUnit = context.getString(R.string.unit_grams)
         val mlUnit = context.getString(R.string.unit_ml)
@@ -236,15 +226,7 @@ class PlantReportPdfGenerator(private val context: Context) {
         y += 12f
 
         // 4. Хронологическая таблица событий
-        ensureSpace(50f)
-        y += drawWrappedText(
-            canvas,
-            context.getString(R.string.report_section_timeline),
-            sectionPaint,
-            margin,
-            y,
-            contentWidth
-        ) + 8f
+        drawSectionTitle(context.getString(R.string.report_section_timeline))
 
         val colDateW = 95f
         val colTypeW = 120f
@@ -319,15 +301,7 @@ class PlantReportPdfGenerator(private val context: Context) {
         // 5. Фотохронология (сетка 2 колонки)
         if (photos.isNotEmpty()) {
             y += 16f
-            ensureSpace(40f)
-            y += drawWrappedText(
-                canvas,
-                context.getString(R.string.report_section_photos),
-                sectionPaint,
-                margin,
-                y,
-                contentWidth
-            ) + 10f
+            drawSectionTitle(context.getString(R.string.report_section_photos), spacingAfter = 10f)
 
             val gap = 15f
             val cardW = (contentWidth - gap) / 2f
@@ -345,7 +319,7 @@ class PlantReportPdfGenerator(private val context: Context) {
                     val x = margin + colIdx * (cardW + gap)
                     val bitmap = loadScaledBitmap(photo.file_path, cardW.toInt() * 2, imgH.toInt() * 2)
                     if (bitmap != null) {
-                        drawCenterCroppedBitmap(canvas, bitmap, x, y, cardW, imgH)
+                        drawCenterCroppedBitmap(canvas, bitmap, RectF(x, y, x + cardW, y + imgH))
                         bitmap.recycle()
                     } else {
                         canvas.drawRect(x, y, x + cardW, y + imgH, zebraBgPaint)
@@ -363,6 +337,22 @@ class PlantReportPdfGenerator(private val context: Context) {
                 y += blockH
             }
         }
+
+        // 6. Отметка о формировании — всегда последний элемент контента,
+        // печатается после таблицы и фото, чтобы данные нельзя было дописать ниже неё.
+        ensureSpace(40f)
+        drawDivider(spacingAfter = 10f)
+        y += drawWrappedText(
+            canvas,
+            context.getString(
+                R.string.report_generated_at,
+                dateTimeFormat.format(Date())
+            ),
+            mutedPaint,
+            margin,
+            y,
+            contentWidth
+        )
 
         drawFooter(canvas, pageNumber)
         document.finishPage(page)
@@ -385,9 +375,9 @@ class PlantReportPdfGenerator(private val context: Context) {
     private fun formatTimelineEvent(item: SelectPlantCareTimeline): Pair<String, String> {
         val gUnit = context.getString(R.string.unit_grams)
         val mlUnit = context.getString(R.string.unit_ml)
-        val primary = item.primary_value.orEmpty()
-        val secondary = item.secondary_value.orEmpty()
-        val note = item.note.orEmpty()
+        val primary = item.primary_value
+        val secondary = item.secondary_value
+        val note = item.note
 
         return when (item.event_kind) {
             "measurement" -> {
@@ -449,7 +439,7 @@ class PlantReportPdfGenerator(private val context: Context) {
     private fun loadScaledBitmap(path: String, reqWidth: Int, reqHeight: Int): Bitmap? {
         return try {
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            val uri = Uri.parse(path)
+            val uri = path.toUri()
 
             if (uri.scheme == "content") {
                 context.contentResolver.openInputStream(uri)?.use {
@@ -488,14 +478,9 @@ class PlantReportPdfGenerator(private val context: Context) {
         }
     }
 
-    private fun drawCenterCroppedBitmap(
-        canvas: Canvas,
-        bitmap: Bitmap,
-        left: Float,
-        top: Float,
-        targetW: Float,
-        targetH: Float
-    ) {
+    private fun drawCenterCroppedBitmap(canvas: Canvas, bitmap: Bitmap, dst: RectF) {
+        val targetW = dst.width()
+        val targetH = dst.height()
         val srcRatio = bitmap.width.toFloat() / bitmap.height.toFloat()
         val dstRatio = targetW / targetH
 
@@ -510,10 +495,10 @@ class PlantReportPdfGenerator(private val context: Context) {
         }
 
         val dstRect = Rect(
-            left.toInt(),
-            top.toInt(),
-            (left + targetW).toInt(),
-            (top + targetH).toInt()
+            dst.left.toInt(),
+            dst.top.toInt(),
+            dst.right.toInt(),
+            dst.bottom.toInt()
         )
         canvas.drawBitmap(bitmap, srcRect, dstRect, null)
     }

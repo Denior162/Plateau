@@ -159,11 +159,14 @@ data class PlantPeakWeight(
     val peakWeight: Double?,
     val totalMeasurements: Long
 )
-
+sealed interface SpeciesName {
+    data class Known(val value: String) : SpeciesName
+    data object Unknown : SpeciesName
+}
 data class PlantFacts(
     val id: PlantId,
     val name: String,
-    val latinName: String,
+    val latinName: SpeciesName,
     val dryingForecast: DryingForecast?,
     val lastWeighedAt: Instant?,
     val speciesId: Long?,

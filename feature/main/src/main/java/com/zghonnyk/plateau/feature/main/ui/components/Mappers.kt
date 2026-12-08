@@ -39,12 +39,13 @@ fun DryingForecast.daysText(): String = when (this) {
     }
 }
 
-fun Measurement.toChartPoint() = ChartPoint(timestamp = timestamp.toEpochMilli(), grams = weightGrams)
+fun Measurement.toChartPoint() =
+    ChartPoint(timestamp = timestamp.toEpochMilli(), grams = weightGrams)
 
 fun PlantFacts.toUi(now: Instant, epsilon: Double, zoneId: ZoneId, config: DryingConfig) = PlantUi(
     id = id,
     name = name,
-    latinName = latinName,
+    species = latinName,
     records = activeMeasurements.withRates().toMonthGroupUiModels(zoneId),
     dryingForecast = dryingForecast,
     lastWeighedAt = lastWeighedAt,
@@ -55,8 +56,7 @@ fun PlantFacts.toUi(now: Instant, epsilon: Double, zoneId: ZoneId, config: Dryin
     hoursLeft = readyAt?.let { hoursBetween(now, it) },
     isReadyForAction = readyAt?.let { !it.isAfter(now) } ?: false,
     plateauInDays = (dryingForecast as? DryingForecast.Active)?.expFit?.daysUntilPlateauAt(
-        now,
-        epsilon
+        now, epsilon
     ),
     moisture = moisture,
     prediction = predictWeight(history = activeMeasurements, at = now, config = config),
@@ -65,33 +65,32 @@ fun PlantFacts.toUi(now: Instant, epsilon: Double, zoneId: ZoneId, config: Dryin
 )
 
 @Composable
-fun PotType.displayLabel(): String {
-    val resId = when (this) {
+fun PotType.displayLabel() = stringResource(
+    when (this) {
         PotType.CLASSIC -> R.string.pot_type_classic
         PotType.CACHEPOT -> R.string.pot_type_cachepot
         PotType.SELF_WATERING -> R.string.pot_type_self_watering
         PotType.TECHNICAL -> R.string.pot_type_technical
     }
-    return stringResource(resId)
-}
+)
+
 
 @Composable
-fun WateringMethod.displayLabel(): String {
-    val resId = when (this) {
+fun WateringMethod.displayLabel() = stringResource(
+    when (this) {
         WateringMethod.ROOT -> R.string.watering_method_root
         WateringMethod.DRIP -> R.string.watering_method_drip
         WateringMethod.OVERHEAD -> R.string.watering_method_overhead
         WateringMethod.SUBSURFACE -> R.string.watering_method_subsurface
         WateringMethod.AUTO -> R.string.watering_method_auto
     }
-    return stringResource(resId)
-}
+)
+
 
 @Composable
-fun SpeciesOrigin.displayLabel(): String {
-    val resId = when (this) {
+fun SpeciesOrigin.displayLabel() = stringResource(
+    when (this) {
         SpeciesOrigin.CURATED -> R.string.species_origin_curated
         SpeciesOrigin.USER -> R.string.species_origin_user
     }
-    return stringResource(resId)
-}
+)

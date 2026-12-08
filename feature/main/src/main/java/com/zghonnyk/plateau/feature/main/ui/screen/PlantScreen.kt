@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -39,6 +37,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -46,7 +45,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.material3.VerticalDivider
@@ -55,12 +53,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -69,12 +62,17 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.zghonnyk.domain.DryingForecast
 import com.zghonnyk.domain.MeasurementId
-import com.zghonnyk.domain.PlantId
+import com.zghonnyk.domain.MoistureReading
+import com.zghonnyk.domain.SpeciesName
 import com.zghonnyk.domain.percentInt
 import com.zghonnyk.domain.state.PlantIntent
 import com.zghonnyk.domain.state.PlantIntent.LoggingWatering.SetWateringTimestamp
@@ -91,9 +89,6 @@ import com.zghonnyk.plateau.feature.main.ui.state.PlantUi
 import com.zghonnyk.plateau.feature.main.ui.state.RecordUiModel
 import com.zghonnyk.plateau.feature.main.ui.state.placeholderText
 import com.zghonnyk.ui.theme.spacing
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.filter
 import java.time.Instant
 import java.time.YearMonth
 import java.time.ZoneId
@@ -103,57 +98,19 @@ import androidx.compose.material3.MaterialTheme as Theme
 
 @Composable
 fun PlantScreen(
-    plant: PlantState.Details.Plant,
-    uiPlants: Map<PlantId, PlantUi>,
+    plant: PlantUi,
     modal: PlantState.PlantModal?,
     onIntent: (PlantIntent) -> Unit,
 ) {
-    val zipper = plant.zipper
-    val pagerState = rememberPagerState(
-        initialPage = zipper.index,
-        pageCount = { zipper.list.size },
-    )
-
-    var isProgrammaticScroll by remember { mutableStateOf(false) }
-
-    LaunchedEffect(zipper.index) {
-        if (pagerState.currentPage != zipper.index) {
-            isProgrammaticScroll = true
-            try {
-                pagerState.animateScrollToPage(zipper.index)
-            } finally {
-                isProgrammaticScroll = false
-            }
-        }
-    }
-
-    val latestIndex by rememberUpdatedState(zipper.index)
-    LaunchedEffect(pagerState) {
-        snapshotFlow { pagerState.isScrollInProgress }.distinctUntilChanged().filter { !it }.drop(1)
-            .collect {
-                val settled = pagerState.settledPage
-                if (!isProgrammaticScroll && settled != latestIndex) {
-                    onIntent(PlantIntent.Details.GoTo(settled))
-                }
-            }
-    }
-
     val adding = modal as? PlantState.PlantModal.AddMeasurement
     val addWeightState = remember(adding != null) { TextFieldState() }
-    val canScrollMap = remember { mutableStateMapOf<PlantId, Boolean>() }
-    val currentPlantId = zipper.list.getOrNull(pagerState.currentPage)?.id
     val topAppBarState = rememberTopAppBarState()
 
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior(
         state = topAppBarState,
-        canScroll = { canScrollMap[currentPlantId] == true || topAppBarState.heightOffset < 0f },
+        canScroll = { topAppBarState.heightOffset < 0f }, //TODO
     )
 
-    LaunchedEffect(currentPlantId) {
-        if (canScrollMap[currentPlantId] != true) {
-            topAppBarState.heightOffset = 0f
-        }
-    }
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier
@@ -163,19 +120,18 @@ fun PlantScreen(
                 PlantAppBar(
                     scrollBehavior = scrollBehavior,
                     onClose = { onIntent(PlantIntent.Back) },
+                    plantName = plant.name,
+                    plantSpecies = plant.species,
+                    moisture = plant.moisture,
                 )
             },
             bottomBar = {
                 BottomButtonGroup(
-                    isEmptyLefts = zipper.isEmptyLefts,
-                    isEmptyRights = zipper.isEmptyRights,
                     isInputActive = adding != null,
                     weightInput = addWeightState,
                     customTimestamp = adding?.customTimestamp,
                     isDateTimePickerOpen = adding?.isDateTimePickerOpen == true,
-                    prediction = uiPlants[plant.focus.id]?.prediction?.placeholderText(),
-                    onGoLeft = { onIntent(PlantIntent.Details.GoLeft) },
-                    onGoRight = { onIntent(PlantIntent.Details.GoRight) },
+                    prediction = plant.prediction?.placeholderText(),
                     onOpenAddMeasurement = { onIntent(PlantIntent.Details.OpenAddMeasurement) },
                     onOpenWateringDialog = { onIntent(PlantIntent.Details.OpenWateringDialog) },
                     onOpenPrunDialog = { onIntent(PlantIntent.Details.OpenPruning) },
@@ -194,33 +150,24 @@ fun PlantScreen(
                 )
             },
         ) { innerPadding ->
-            HorizontalPager(
-                state = pagerState,
-                key = { zipper.list[it].id.value },
-                beyondViewportPageCount = 1,
-                userScrollEnabled = modal == null,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) { page ->
-                val plantId = zipper.list[page].id
-                val pagePlant = uiPlants[plantId] ?: return@HorizontalPager
+            Column(modifier = Modifier.padding(innerPadding)) {
                 PlantScreenContent(
                     modifier = Modifier.padding(horizontal = spacing.large),
-                    plant = pagePlant,
-                    onCanScrollChange = { canScroll -> canScrollMap[plantId] = canScroll },
+                    plant = plant,
+                    onCanScrollChange = {},
                     onIntent = onIntent,
                     onOpenMeasurementsHistory = { onIntent(PlantIntent.Details.OpenMeasurementHistory) },
                     onOpenWateringHistory = { onIntent(PlantIntent.Details.OpenWateringHistory) },
                     onRemove = { id -> onIntent(PlantIntent.Details.DeleteMeasurement(id)) },
                     onCopy = { ym -> onIntent(PlantIntent.Details.CopyMonth(ym)) },
-                    onCreatePdf = { onIntent(PlantIntent.Details.ExportPlantReport(plantId)) },
+                    onCreatePdf = { onIntent(PlantIntent.Details.ExportPlantReport(plant.id)) },
                 )
             }
         }
         DetailsDialogs(modal = modal, onIntent = onIntent)
     }
 }
+
 
 @Composable
 fun WateringDialog(
@@ -450,10 +397,9 @@ private fun EditPlantDialog(
                 ) {
                     val selectedSpeciesName =
                         modal.speciesList.find { it.id.value == modal.selectedSpeciesId }?.latinName
-                            ?: "Incertae sedis"
 
                     OutlinedTextField(
-                        value = selectedSpeciesName,
+                        value = selectedSpeciesName ?: stringResource(R.string.unknown_species_label),
                         onValueChange = {},
                         readOnly = true,
                         trailingIcon = {
@@ -553,15 +499,11 @@ fun RepottingDialog(
 @Composable
 fun BottomButtonGroup(
     modifier: Modifier = Modifier,
-    isEmptyLefts: Boolean,
-    isEmptyRights: Boolean,
     isInputActive: Boolean,
     weightInput: TextFieldState,
     customTimestamp: Instant?,
     isDateTimePickerOpen: Boolean,
     prediction: String?,
-    onGoLeft: () -> Unit,
-    onGoRight: () -> Unit,
     onOpenAddMeasurement: () -> Unit,
     onOpenWateringDialog: () -> Unit,
     onOpenPrunDialog: () -> Unit,
@@ -641,19 +583,6 @@ fun BottomButtonGroup(
                     spacing.small, Alignment.CenterHorizontally
                 ), verticalAlignment = Alignment.CenterVertically
             ) {
-                FilledIconButton(
-                    onGoLeft,
-                    enabled = !isEmptyLefts,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = Theme.colorScheme.secondaryContainer,
-                        contentColor = Theme.colorScheme.onSecondaryContainer
-                    )
-                ) {
-                    Icon(
-                        painterResource(R.drawable.left),
-                        contentDescription = stringResource(R.string.cd_left)
-                    )
-                }
                 Column(Modifier.weight(1F)) {
                     Button(
                         onOpenAddMeasurement, modifier = Modifier.fillMaxWidth(),
@@ -706,18 +635,6 @@ fun BottomButtonGroup(
                     }
 
                 }
-                FilledIconButton(
-                    onClick = onGoRight,
-                    enabled = !isEmptyRights,
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = Theme.colorScheme.secondaryContainer,
-                        contentColor = Theme.colorScheme.onSecondaryContainer
-                    )
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.right), contentDescription = "Вправо"
-                    )
-                }
             }
         }
     }
@@ -742,13 +659,13 @@ private fun PlantScreenContent(
         ) {
             Column {
                 Row {
-//                    if (plant.hasAnyCareHistory) {
-                    Button(
-                        modifier = Modifier.weight(1F), onClick = onCreatePdf
-                    ) {
-                        Text(stringResource(R.string.report_generate_button))
+                    if (plant.hasAnyCareHistory) {
+                        Button(
+                            modifier = Modifier.weight(1F), onClick = onCreatePdf
+                        ) {
+                            Text(stringResource(R.string.report_generate_button))
+                        }
                     }
-//                    }
                     Button(
                         onClick = onOpenMeasurementsHistory, modifier = Modifier.weight(1F)
                     ) {
@@ -800,7 +717,6 @@ private fun PlantScreenContent(
             if (plant.dryingForecast != null) {
                 item(key = "analytics_card") {
                     Column {
-                        PlantTitle(plant.name)
                         Spacer(modifier.height(spacing.small))
                         DryingChart(
                             modifier = Modifier
@@ -818,8 +734,7 @@ private fun PlantScreenContent(
                         Spacer(modifier.height(spacing.small))
                         Row {
                             Button(
-                                onClick = onOpenMeasurementsHistory,
-                                modifier = Modifier.weight(1F)
+                                onClick = onOpenMeasurementsHistory, modifier = Modifier.weight(1F)
                             ) {
                                 Text(stringResource(R.string.view_measurement_history))
                             }
@@ -1000,11 +915,79 @@ fun RecordCard(record: RecordUiModel, onEdit: () -> Unit, onRemove: () -> Unit) 
     }
 }
 
+private const val COMMISSIONER_MIN_WGHT = 200f
+private const val COMMISSIONER_MAX_WGHT = 900f
+private const val COMMISSIONER_DEFAULT_WGHT = 400
+private const val COMMISSIONER_FLAR = 0f
+private const val COMMISSIONER_VOLM = 0f
+private const val COMMISSIONER_SLNT = 0f
+
+private fun MoistureReading?.toCommissionerWeight(): Int {
+    val percent = when (this) {
+        is MoistureReading.Exact -> percent
+        is MoistureReading.Range -> (low + high) / 2.0
+        null -> return COMMISSIONER_DEFAULT_WGHT
+    }
+    return lerp(
+        start = COMMISSIONER_MIN_WGHT,
+        stop = COMMISSIONER_MAX_WGHT,
+        fraction = (percent.toFloat() / 100f).coerceIn(0f, 1f)
+    ).roundToInt()
+}
+
 @Composable
-fun PlantAppBar(scrollBehavior: TopAppBarScrollBehavior, onClose: () -> Unit) =
-    TopAppBar(
-        { }, navigationIcon = { GoUpButton { onClose() } }, scrollBehavior = scrollBehavior
+private fun rememberCommissionerFont(moisture: MoistureReading?): Pair<FontFamily, FontWeight> {
+    val wght = moisture.toCommissionerWeight()
+
+    return remember(wght) {
+        val weight = FontWeight(wght)
+        val family = FontFamily(
+            Font(
+                resId = R.font.commissioner_variable,
+                weight = weight,
+                variationSettings = FontVariation.Settings(
+                    FontVariation.weight(wght),
+                    FontVariation.slant(COMMISSIONER_SLNT),
+                    FontVariation.Setting("FLAR", COMMISSIONER_FLAR),
+                    FontVariation.Setting("VOLM", COMMISSIONER_VOLM),
+                )
+            )
+        )
+        family to weight
+    }
+}
+
+@Composable
+fun PlantAppBar(
+    scrollBehavior: TopAppBarScrollBehavior,
+    onClose: () -> Unit,
+    plantName: String,
+    plantSpecies: SpeciesName,
+    moisture: MoistureReading?,
+) {
+    val (commissionerFamily, commissionerWeight) = rememberCommissionerFont(moisture)
+
+    LargeFlexibleTopAppBar(
+        title = {
+            Text(
+                text = plantName,
+                fontFamily = commissionerFamily,
+                fontWeight = commissionerWeight,
+                modifier = Modifier
+                    .clipToBounds()
+                    .wrapContentWidth(align = Alignment.Start, unbounded = true)
+            )
+        },
+        subtitle = {
+            when (plantSpecies) {
+                is SpeciesName.Known -> Text(plantSpecies.value)
+                is SpeciesName.Unknown -> {}
+            }
+        },
+        navigationIcon = { GoUpButton { onClose() } },
+        scrollBehavior = scrollBehavior
     )
+}
 
 @Composable
 fun GoUpButton(goUpAction: () -> Unit) = TextButton(goUpAction) {
@@ -1015,17 +998,6 @@ fun GoUpButton(goUpAction: () -> Unit) = TextButton(goUpAction) {
     Spacer(Modifier.width(8.dp))
     Text("To Pots")
 }
-
-@Composable
-fun PlantTitle(title: String) = Text(
-    text = title,
-    style = Theme.typography.displayLarge.copy(
-        fontWeight = FontWeight.ExtraLight
-    ),
-    modifier = Modifier
-        .clipToBounds()
-        .wrapContentWidth(align = Alignment.Start, unbounded = true)
-)
 
 @Composable
 fun EditMeasurementDialog(

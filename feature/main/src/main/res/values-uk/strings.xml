@@ -42,11 +42,6 @@
     <string name="i_dont_know">Не знаю вид (помітити як невідомий)</string>
 
     <!-- AnalyticsScreen -->
-    <string name="analytics_dynamics_title">Динаміка за період</string>
-    <string name="analytics_from_date">Від: 01.09.2026</string>
-    <string name="analytics_to_date">До: сьогодні</string>
-    <string name="analytics_no_data_period">Немає даних за цей період</string>
-    <string name="analytics_period_summary">Вимірювань: %1$d, середня вага: %2$.1f г</string>
 
     <!-- HistoryScreens -->
     <string name="history_weighing_item">%1$s — %2$s г</string>
@@ -70,7 +65,6 @@
     <string name="repotting_dialog_desc">Після пересадки розпочнеться новий цикл вимірювань.</string>
     <string name="repotting_weight_label">Вага після пересадки (г)</string>
     <string name="pot_mass_label">Вага горщика (г)</string>
-    <string name="cd_left">Вліво</string>
     <string name="cd_cancel">Скасувати</string>
     <string name="cd_save">Зберегти</string>
     <string name="save_button">Зберегти</string>
@@ -135,7 +129,6 @@
     <string name="sort_by_interval">За інтервалом</string>
     <string name="sort_by_name">За назвою</string>
     <string name="sort_by_last_weighed">За зважуванням</string>
-    <string name="sort_by_last_watered">За поливом</string>
     <string name="filter_chip_label">Фільтр</string>
     <string name="filter_dialog_title">Фільтрація рослин</string>
     <string name="filter_only_with_photo">Тільки з фото</string>
@@ -150,7 +143,6 @@
     <string name="species_screen_title">Види рослин</string>
     <string name="species_id_format">ID: %1$s</string>
     <string name="error_failed_to_delete_species">Не вдалося видалити вид</string>
-    <string name="error_failed_to_save_species">Не вдалося зберегти вид</string>
     <string name="pot_type_classic">Класичний</string>
     <string name="pot_type_cachepot">Кашпо</string>
     <string name="pot_type_self_watering">Автополив</string>

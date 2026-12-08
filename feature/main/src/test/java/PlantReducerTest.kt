@@ -30,7 +30,7 @@ class PlantReducerTest {
     private val samplePlantUi = PlantUi(
         id = plantId,
         name = "Monstera",
-        latinName = "Monstera deliciosa",
+        species = "Monstera deliciosa",
         records = emptyList(),
         dryingForecast = com.zghonnyk.domain.DryingForecast.InsufficientData(null),
         lastWeighedAt = null,

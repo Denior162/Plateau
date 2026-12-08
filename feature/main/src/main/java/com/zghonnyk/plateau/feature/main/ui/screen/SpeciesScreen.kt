@@ -54,7 +54,6 @@ import com.zghonnyk.domain.SoilType
 import com.zghonnyk.domain.Species
 import com.zghonnyk.domain.SpeciesFilter
 import com.zghonnyk.domain.SpeciesId
-import com.zghonnyk.domain.SpeciesOrigin
 import com.zghonnyk.domain.WateringMethod
 import com.zghonnyk.domain.state.SpeciesSort
 import com.zghonnyk.plateau.feature.main.R
@@ -569,7 +568,6 @@ fun SpeciesEditorDialog(
     val potOptions = PotType.entries.map { DropdownOption(it.dbValue, it.displayLabel()) }
     val wateringOptions =
         WateringMethod.entries.map { DropdownOption(it.dbValue, it.displayLabel()) }
-    val originOptions = SpeciesOrigin.entries.map { DropdownOption(it.dbValue, it.displayLabel()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -55,10 +55,10 @@ import com.zghonnyk.plateau.feature.main.ui.screen.HistoryMeasScreen
 import com.zghonnyk.plateau.feature.main.ui.screen.HistoryScreen
 import com.zghonnyk.plateau.feature.main.ui.screen.HistoryWatersScreen
 import com.zghonnyk.plateau.feature.main.ui.screen.PlantScreen
-import com.zghonnyk.plateau.feature.main.ui.screen.PotsScreen
 import com.zghonnyk.plateau.feature.main.ui.screen.SpeciesEditorDialog
 import com.zghonnyk.plateau.feature.main.ui.screen.SpeciesScreen
 import com.zghonnyk.plateau.feature.main.ui.screen.StatsScreen
+import com.zghonnyk.plateau.feature.main.ui.screen.overview.PotsScreen
 import com.zghonnyk.plateau.feature.main.ui.state.PlantUi
 import java.time.ZoneId
 
@@ -230,31 +230,6 @@ private fun ActiveHost(
                         onDismiss = { onIntent(PlantIntent.SpeciesIntent.DismissEditor) },
                     )
 
-                    is PlantState.EditingSpecies -> SpeciesEditorDialog(
-                        title = "Редагувати вид",
-                        nameInput = state.nameInput,
-                        familyInput = state.familyInput,
-                        commonNameInput = state.commonNameInput,
-                        selectedSoilId = state.selectedSoilId,
-                        soilTypes = screen.soilTypes,
-                        targetPotTypeInput = state.targetPotTypeInput,
-                        wateringMethodInput = state.wateringMethodInput,
-                        maxIntervalDaysInput = state.maxIntervalDaysInput,
-                        originInput = state.originInput,
-                        sourceInput = state.sourceInput,
-                        onNameChange = { onIntent(ChangeName(it)) },
-                        onFamilyChange = { onIntent(ChangeFamily(it)) },
-                        onCommonNameChange = { onIntent(ChangeCommonName(it)) },
-                        onSoilIdChange = { onIntent(PlantIntent.SpeciesIntent.ChangeSoilId(it)) },
-                        onTargetPotTypeChange = { onIntent(ChangeTargetPotType(it)) },
-                        onWateringMethodChange = { onIntent(ChangeWateringMethod(it)) },
-                        onMaxIntervalDaysChange = { onIntent(ChangeMaxIntervalDays(it)) },
-                        onOriginChange = { onIntent(ChangeOrigin(it)) },
-                        onSourceChange = { onIntent(ChangeSource(it)) },
-                        onSave = { onIntent(PlantIntent.SpeciesIntent.SaveEditor) },
-                        onDismiss = { onIntent(PlantIntent.SpeciesIntent.DismissEditor) },
-                    )
-
                     else -> Unit
                 }
             }
@@ -295,12 +270,13 @@ private fun ActiveHost(
                 )
             }
 
-            is PlantState.Details.Plant -> PlantScreen(
-                plant = screen,
-                uiPlants = uiPlants,
-                modal = state as? PlantState.PlantModal,
-                onIntent = onIntent,
-            )
+            is PlantState.Details.Plant -> uiPlants[screen.focus.id]?.let { plant ->
+                PlantScreen(
+                    plant = plant,
+                    modal = state as? PlantState.PlantModal,
+                    onIntent = onIntent,
+                )
+            }
 
             is PlantState.Stats -> StatsScreen(
                 statistics = screen.statistics,

@@ -3,7 +3,10 @@ package com.zghonnyk.plateau.feature.main.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,26 +17,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.zghonnyk.domain.ExpFit
 import com.zghonnyk.domain.MILLIS_PER_DAY
 import com.zghonnyk.domain.weightAt
+import java.time.Instant
 
 private const val CHART_PADDING = 32f
 private const val ANIMATION_DURATION_MS = 1000
 private const val CURVE_STEPS = 100
 private const val FORECAST_EXTENSION_DAYS = 3.0
-private const val PLATEAU_LINE_ALPHA = 0.5f
 private const val FILL_GRADIENT_ALPHA = 0.25f
-private const val DASH_LENGTH = 10f
 private const val POINT_OUTER_RADIUS_DP = 5.5
 private const val POINT_INNER_RADIUS_DP = 3.5
 private const val LINE_STROKE_WIDTH_DP = 2.5
-private const val PLATEAU_STROKE_WIDTH_DP = 1.5
 
 data class ChartPoint(
     val timestamp: Long, val grams: Double
@@ -46,7 +47,6 @@ fun DryingChart(
     if (points.isEmpty()) return
 
     val primaryColor = MaterialTheme.colorScheme.primary
-    val tertiaryColor = MaterialTheme.colorScheme.tertiary
     val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
     val validFit = expFit?.takeIf { it.isIdentifiable }
     val minTime = points.minOf { it.timestamp }
@@ -88,28 +88,12 @@ fun DryingChart(
         val usableWidth = width - (padding * 2)
         val usableHeight = height - (padding * 2)
 
-        val plateauStroke = PLATEAU_STROKE_WIDTH_DP.dp.toPx()
         val lineStroke = LINE_STROKE_WIDTH_DP.dp.toPx()
         val outerRadius = POINT_OUTER_RADIUS_DP.dp.toPx()
         val innerRadius = POINT_INNER_RADIUS_DP.dp.toPx()
 
         curvePath.rewind()
         fillPath.rewind()
-
-        if (validFit != null) {
-            val plateauY = mapY(
-                validFit.plateauWeight, minWeight, maxWeight, usableHeight, animProgress,
-                height = height
-            )
-            drawLine(
-                color = tertiaryColor.copy(alpha = PLATEAU_LINE_ALPHA),
-                start = Offset(padding, plateauY),
-                end = Offset(width - padding, plateauY),
-                strokeWidth = plateauStroke,
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(DASH_LENGTH, DASH_LENGTH), 0f)
-            )
-        }
-
         if (validFit != null) {
             val t0Ms = validFit.t0.toEpochMilli()
             val totalDays = (maxTime - t0Ms).toDouble() / MILLIS_PER_DAY
@@ -201,4 +185,45 @@ private fun mapY(
     val fraction =
         (weight - minWeight).toFloat() / (maxWeight - minWeight).coerceAtLeast(1.0).toFloat()
     return height - CHART_PADDING - (fraction * usableHeight * animProgress)
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun DryingChartPreview() {
+    val dayMs = MILLIS_PER_DAY.toLong()
+    val samplePoints = remember {
+        listOf(
+            ChartPoint(timestamp = 0L, grams = 520.0),
+            ChartPoint(timestamp = 1L * dayMs, grams = 478.0),
+            ChartPoint(timestamp = 2L * dayMs, grams = 448.0),
+            ChartPoint(timestamp = 3L * dayMs, grams = 432.0),
+            ChartPoint(timestamp = 4L * dayMs, grams = 419.0),
+            ChartPoint(timestamp = 5L * dayMs, grams = 413.0),
+        )
+    }
+    val sampleFit = remember {
+        ExpFit(
+            plateauWeight = 400.0,
+            amplitude = 120.0,
+            k = 0.45,
+            t0 = Instant.EPOCH,
+            rmse = 2.5,
+            lastDay = 5.0,
+            isIdentifiable = true,
+            fStat = 120.0,
+            kSpan = 0.05,
+        )
+    }
+
+    MaterialTheme {
+        Surface {
+            DryingChart(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp),
+                points = samplePoints,
+                expFit = sampleFit,
+            )
+        }
+    }
 }

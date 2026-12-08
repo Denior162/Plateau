@@ -20,6 +20,7 @@ import com.zghonnyk.domain.PlantFilter
 import com.zghonnyk.domain.PlantId
 import com.zghonnyk.domain.Species
 import com.zghonnyk.domain.SpeciesId
+import com.zghonnyk.domain.SpeciesName
 import com.zghonnyk.domain.SpeciesStatItem
 import com.zghonnyk.domain.Tare
 import com.zghonnyk.domain.analyzeDrying
@@ -192,7 +193,11 @@ class PlantEffectsImpl(
             PlantFacts(
                 id = plantId,
                 name = row.plant_name,
-                latinName = row.species_name ?: "Incertae sedis",
+                latinName = row.species_name
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let(SpeciesName::Known)
+                    ?: SpeciesName.Unknown,
                 dryingForecast = forecast,
                 lastWeighedAt = lastWeighedAt,
                 speciesId = row.species_id,

@@ -7,6 +7,7 @@ import com.zghonnyk.domain.MeasurementId
 import com.zghonnyk.domain.MoistureReading
 import com.zghonnyk.domain.PlantId
 import com.zghonnyk.domain.Prediction
+import com.zghonnyk.domain.SpeciesName
 import com.zghonnyk.domain.TimelineEntry
 import com.zghonnyk.domain.WateringEventId
 import com.zghonnyk.plateau.feature.main.ui.components.ChartPoint
@@ -17,7 +18,7 @@ import java.time.YearMonth
 data class PlantUi(
     val id: PlantId,
     val name: String,
-    val latinName: String,
+    val species: SpeciesName,
     val records: List<MonthGroupUiModel>,
     val dryingForecast: DryingForecast?,
     val lastWeighedAt: Instant?,
