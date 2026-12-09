@@ -137,12 +137,14 @@ private fun ActiveHost(
             is PlantState.Creating -> AddPlantScreen(
                 form = screen.form,
                 onBack = { onIntent(PlantIntent.Back) },
+                onNameChange = { name -> onIntent(PlantIntent.Creating.NameChanged(name)) },
                 onAddPhoto = { uri -> onIntent(AddPhoto(uri.toPhotoSource())) },
                 onToggleDropdown = { expanded -> onIntent(ToggleDropdown(expanded)) },
                 speciesList = screen.speciesList,
                 onSelectionChange = { selection -> onIntent(SelectSpecies(selection)) },
                 onUnknownSpecies = { onIntent(PlantIntent.Creating.UnknownSpecies) },
-                onSave = { name -> onIntent(Save(name)) },
+                onSave = { onIntent(PlantIntent.Creating.Save) },
+                onGenerateName = { onIntent(PlantIntent.Creating.GenerateName) },
             )
 
             is PlantState.Species -> {

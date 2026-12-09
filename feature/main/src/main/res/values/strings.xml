@@ -170,4 +170,5 @@
     <string name="unit_grams">g</string>
     <string name="unit_ml">ml</string>
     <string name="write_plant_name_there">Write plant name there</string>
+    <string name="error_generating_name">Error while generating name\n</string>
 </resources>

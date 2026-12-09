@@ -1,5 +1,6 @@
 package com.zghonnyk.plateau.ui
 
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.Intent
 import android.widget.Toast
@@ -48,7 +49,7 @@ fun EffectsHandler(viewModel: PlantsViewModel) {
                     }
                     try {
                         context.startActivity(chooser)
-                    } catch (_: android.content.ActivityNotFoundException) {
+                    } catch (_: ActivityNotFoundException) {
                         context.startActivity(
                             Intent.createChooser(
                                 shareIntent,

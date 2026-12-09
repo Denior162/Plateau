@@ -12,14 +12,17 @@ import com.zghonnyk.domain.SpeciesSelection
 import com.zghonnyk.domain.flatMap
 import com.zghonnyk.domain.fold
 import com.zghonnyk.domain.map
+import com.zghonnyk.domain.state.Cmd.CopyPhoto
 import com.zghonnyk.domain.state.Cmd.CopyPlantPhoto
 import com.zghonnyk.domain.state.Cmd.DeleteMeasurement
 import com.zghonnyk.domain.state.Cmd.DeleteSpecies
 import com.zghonnyk.domain.state.Cmd.DeleteWatering
 import com.zghonnyk.domain.state.Cmd.ExportCsv
+import com.zghonnyk.domain.state.Cmd.GenerateName
 import com.zghonnyk.domain.state.Cmd.ImportCsv
 import com.zghonnyk.domain.state.Cmd.InsertSpecies
 import com.zghonnyk.domain.state.Cmd.LoadFilteredSpecies
+import com.zghonnyk.domain.state.Cmd.SavePlant
 import com.zghonnyk.domain.state.Cmd.SavePlantPhoto
 import com.zghonnyk.domain.state.Cmd.UpdateSpecies
 import com.zghonnyk.domain.state.PlantState.Creating
@@ -783,14 +786,14 @@ private fun PlantFilter.withDate(field: FilterDateField?, value: Long?): PlantFi
 
 private fun reduceCreating(s: Creating, i: I.Creating, now: Instant): Next = when (i) {
     is I.Creating.Save -> {
-        val name = i.name.trim()
+        val name = s.form.name.trim()
         if (name.isEmpty()) return just(s)
         val speciesId = when (val sel = s.form.speciesSelection) {
             is SpeciesSelection.Selected -> sel.species.id.value
             SpeciesSelection.Unknown -> null
             SpeciesSelection.Unselected -> return just(s)
         }
-        s.parent emit Cmd.SavePlant(name, speciesId, now.toEpochMilli(), s.form.photoPath)
+        s.parent emit SavePlant(name, speciesId, now.toEpochMilli(), s.form.photoPath)
     }
 
     is I.Creating.ToggleDropdown -> just(s.copy(form = s.form.copy(isDropdownExpanded = i.expanded)))
@@ -808,11 +811,15 @@ private fun reduceCreating(s: Creating, i: I.Creating, now: Instant): Next = whe
         )
     )
 
-    is I.Creating.AddPhoto -> s emit Cmd.CopyPhoto(i.uri)
+    is I.Creating.AddPhoto -> s emit CopyPhoto(i.uri)
     is I.Creating.AddPhotoCopied -> s.copy(form = s.form.copy(photoPath = i.relativePath)) emit deletePhoto(
         s.form.photoPath
     )
-}
+
+    I.Creating.GenerateName -> s emit GenerateName(
+        existingNames = s.parent.plants.map(PlantFacts::name).toSet()
+    )
+    is I.Creating.NameChanged -> just(s.copy(form = s.form.copy(name = i.name)))}
 
 private fun onLoaded(state: S.Active, m: I.Loaded): Next = when (m) {
     is I.Loaded.Species -> on<Species>(state) {

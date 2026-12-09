@@ -61,14 +61,15 @@ sealed interface PlantIntent {
     }
 
     sealed interface Creating : PlantIntent {
-        data class Save(val name: String) : Creating
+        data object Save : Creating
         data class ToggleDropdown(val expanded: Boolean) : Creating
         data class SelectSpecies(val selection: SpeciesSelection) : Creating
         data object UnknownSpecies : Creating
         data class AddPhoto(val uri: PhotoSource) : Creating
         data class AddPhotoCopied(val relativePath: String) : Creating
+        data object GenerateName : Creating
+        data class NameChanged(val name: String) : Creating
     }
-
     sealed interface Details : PlantIntent {
         data class GoTo(val index: Int) : Details
         data object GoLeft : Details

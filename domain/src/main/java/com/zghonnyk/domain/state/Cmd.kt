@@ -52,7 +52,7 @@ sealed interface Cmd {
         val name: String,
         val speciesId: Long?,
     ) : Cmd
-
+    data class GenerateName(val existingNames: Set<String>) : Cmd
     data object LoadEditingSpecies : Cmd
     data object LoadCreatingSpecies : Cmd
     data class LoadFilteredSpecies(

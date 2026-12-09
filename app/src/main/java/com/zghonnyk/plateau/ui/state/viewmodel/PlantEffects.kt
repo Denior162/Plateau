@@ -27,6 +27,7 @@ import com.zghonnyk.domain.analyzeDrying
 import com.zghonnyk.domain.eitherCatching
 import com.zghonnyk.domain.flatMap
 import com.zghonnyk.domain.fold
+import com.zghonnyk.domain.generatePlantName
 import com.zghonnyk.domain.latestMoisture
 import com.zghonnyk.domain.noise
 import com.zghonnyk.domain.splitIntoPhases
@@ -76,7 +77,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.random.Random
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.toJavaDuration
@@ -112,7 +115,7 @@ interface PlantEffects {
     fun updateWatering(cmd: Cmd.UpdateWatering)
     fun deleteMeasurement(cmd: Cmd.DeleteMeasurement)
     fun deleteWatering(cmd: Cmd.DeleteWatering)
-
+    fun generateName(cmd: Cmd.GenerateName)
     fun startDeleteTimer(cmd: Cmd.StartDeleteTimer)
     fun cancelDeleteTimer(cmd: Cmd.CancelDeleteTimer)
     fun deletePlant(cmd: Cmd.DeletePlant)
@@ -273,7 +276,7 @@ class PlantEffectsImpl(
         is Cmd.UpdateSpecies -> updateSpecies(cmd)
         is Cmd.LoadStats -> loadStats(cmd)
         is Cmd.GeneratePlantPdfReport -> savePdf(cmd)
-    }
+        is Cmd.GenerateName -> generateName(cmd)    }
 
     override fun exportCsv(cmd: Cmd.ExportCsv) {
         scope.launch(Dispatchers.IO) {
@@ -620,6 +623,17 @@ class PlantEffectsImpl(
             database.plateauDatabaseQueries.deleteWatering(cmd.id.value)
         }
     }
+
+    private val cyrillicLanguages = setOf("uk", "ru")
+
+    private fun useCyrillic(): Boolean = Locale.getDefault().language in cyrillicLanguages
+
+    override fun generateName(cmd: Cmd.GenerateName) =
+        generatePlantName(Random.Default, useCyrillic(), cmd.existingNames)
+            ?.let { dispatch(PlantIntent.Creating.NameChanged(it)) }
+            ?: emitEffect(
+                PlantEffect.ShowMessage(UiText.Resource(R.string.error_generating_name, emptyList()))
+            )
 
     override fun copyToClipboard(label: String, text: String) {
         emitEffect(PlantEffect.CopyToClipboard(label, text))

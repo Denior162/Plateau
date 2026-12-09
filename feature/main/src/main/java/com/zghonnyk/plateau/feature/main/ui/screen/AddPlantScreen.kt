@@ -9,20 +9,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExposedDropdownMenu
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuBoxScope
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
@@ -63,14 +62,15 @@ import java.io.File
 fun AddPlantScreen(
     form: AddPlantForm,
     onBack: () -> Unit,
-    onSave: (name: String) -> Unit,
+    onNameChange: (String) -> Unit,
+    onSave: () -> Unit,
     onAddPhoto: (Uri) -> Unit,
     onToggleDropdown: (Boolean) -> Unit,
     speciesList: List<Species>,
     onSelectionChange: (SpeciesSelection) -> Unit,
     onUnknownSpecies: () -> Unit = {},
+    onGenerateName: () -> Unit = {},
 ) {
-    val name = rememberTextFieldState("")
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -90,7 +90,11 @@ fun AddPlantScreen(
 
                 // 2. L2 -> L1
                 NestContainer(modifier = Modifier.fillMaxWidth()) {
-                    PlantNameField(state = name)
+                    PlantNameField(
+                        value = form.name,
+                        onValueChange = onNameChange,
+                        onGenerateName = onGenerateName,
+                    )
                     SpeciesDropdownContent(
                         isExpanded = form.isDropdownExpanded,
                         onToggleDropdown = onToggleDropdown,
@@ -105,10 +109,7 @@ fun AddPlantScreen(
             Spacer(modifier = Modifier.weight(1f))
 
             with(scope) {
-                // 3. L2 -> L1 (кнопка внутри того же дерева)
-                NestContainer(modifier = Modifier.fillMaxWidth()) {
-                    SavePlantButton(onClick = { onSave(name.text.toString()) })
-                }
+                NestContainer(modifier = Modifier.fillMaxWidth()) { SavePlantButton(onClick = onSave) }
             }
         }
     }
@@ -205,17 +206,27 @@ fun rememberPhotoFile(relativePath: String?): File? {
 
 @Composable
 private fun NestScope<L1>.PlantNameField(
-    state: TextFieldState,
+    value: String,
+    onValueChange: (String) -> Unit,
+    onGenerateName: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    TextField(
-        state = state,
-        modifier = modifier.fillMaxWidth(),
-        shape = shape,
-        label = { Text(stringResource(R.string.write_plant_name_there)) },
-        lineLimits = TextFieldLineLimits.SingleLine,
-    )
+    Row(            modifier = modifier.fillMaxWidth(),
+    ) {
+        TextField(
+            value = value,
+            onValueChange = onValueChange,
+            shape = shape,
+            label = { Text(stringResource(R.string.write_plant_name_there)) },
+            singleLine = true,
+            )
+        GenNameButton(onGenerateName)
+    }
 }
+
+@Composable
+fun GenNameButton(onGenerateName: () -> Unit) =
+    FilledTonalIconButton(onGenerateName) { Icon(painterResource(R.drawable.casino), null) }
 
 @Composable
 private fun NestScope<L1>.SpeciesDropdownContent(
@@ -334,6 +345,7 @@ private fun AddPlantPreviewHost(
     AddPlantScreen(
         form = form,
         onBack = {},
+        onNameChange = {},
         onSave = {},
         onAddPhoto = {},
         onToggleDropdown = {},
@@ -350,6 +362,7 @@ private fun AddPlantEmptyPreview() = AddPlantPreviewHost(
         photoPath = null,
         isDropdownExpanded = false,
         speciesSelection = SpeciesSelection.Unselected,
+        name = "",
     )
 )
 
@@ -360,6 +373,7 @@ private fun AddPlantSelectedPreview() = AddPlantPreviewHost(
         photoPath = null,
         isDropdownExpanded = false,
         speciesSelection = SpeciesSelection.Selected(previewSpecies.first()),
+        name = "",
     )
 )
 
@@ -370,6 +384,7 @@ private fun AddPlantUnknownPreview() = AddPlantPreviewHost(
         photoPath = null,
         isDropdownExpanded = false,
         speciesSelection = SpeciesSelection.Unknown,
+        name = "",
     )
 )
 
@@ -380,6 +395,7 @@ private fun AddPlantDropdownExpandedPreview() = AddPlantPreviewHost(
         photoPath = null,
         isDropdownExpanded = true,
         speciesSelection = SpeciesSelection.Unselected,
+        name = "",
     )
 )
 
@@ -390,6 +406,7 @@ private fun AddPlantDarkPreview() = AddPlantPreviewHost(
         photoPath = null,
         isDropdownExpanded = false,
         speciesSelection = SpeciesSelection.Selected(previewSpecies.first()),
+        name = "",
     ),
     darkTheme = true,
 )

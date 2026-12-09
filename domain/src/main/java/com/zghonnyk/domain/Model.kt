@@ -181,12 +181,14 @@ data class PlantFacts(
 
 
 data class AddPlantForm(
+    val name: String,
     val isDropdownExpanded: Boolean,
     val speciesSelection: SpeciesSelection,
     val photoPath: String?,
 ) {
     companion object {
         fun empty() = AddPlantForm(
+            name = "",
             isDropdownExpanded = false,
             speciesSelection = SpeciesSelection.Unselected,
             photoPath = null,
