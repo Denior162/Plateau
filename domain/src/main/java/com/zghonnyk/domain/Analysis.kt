@@ -346,11 +346,6 @@ private fun ResidualStats.noise(displayStepGrams: Double): Noise? =
         )
     }?.takeIf { it.df >= MIN_DF_FINITE_VARIANCE }
 
-fun History.noise(config: DryingConfig, window: DayWindow): Noise? =
-    flatMap { it.phases }.fold(NO_RESIDUALS) { acc, phase ->
-        acc + phase.measurements.within(window).triplets().stats()
-    }.noise(config.displayStepGrams)
-
 // Разность двух взвешиваний имеет шум σ·√2; порог детекции при заданном confidence
 private fun Noise.minSignal(confidence: Double): Double? =
     studentT(confidence, df)?.let { it * sqrt(WEIGHINGS_PER_DIFFERENCE) * sigma }
@@ -421,9 +416,14 @@ private fun List<Measurement>.currentRate(noise: Noise, confidence: Double): Dou
         currentRegime().takeIf { it.size >= MIN_POINTS_FOR_SLOPE }?.significantRate(noise.sigma, t)
     }
 
+fun History.noise(config: DryingConfig, window: DayWindow): Noise? =
+    flatMap { it.phases }.fold(NO_RESIDUALS) { acc, phase ->
+        acc + phase.measurements.within(window, config.displayStepGrams).triplets().stats()
+    }.noise(config.displayStepGrams)
+
 fun ActiveDryingPhase.analyzeDrying(
     config: DryingConfig, noise: Noise?, window: DayWindow
-): DryingForecast = measurements.within(window).analyzeSeries(config, noise)
+): DryingForecast = measurements.within(window, config.displayStepGrams).analyzeSeries(config, noise)
 
 private fun List<Measurement>.analyzeSeries(config: DryingConfig, noise: Noise?): DryingForecast =
     noise?.let { n ->
@@ -546,9 +546,11 @@ private fun List<Measurement>.inDayWindow(w: DayWindow): List<Measurement> =
         filter { circularGap(it.timestamp.timeOfDay(w.zone), a) <= w.tolerance }
     } ?: this
 
-private fun List<Measurement>.within(w: DayWindow): List<Measurement> =
-    inDayWindow(w).takeIf { it.size >= MIN_POINTS_FOR_EXP_FIT } ?: this
+private fun List<Measurement>.noiseOrNull(displayStepGrams: Double): Noise? =
+    triplets().stats().noise(displayStepGrams)
 
+private fun List<Measurement>.within(w: DayWindow, displayStepGrams: Double): List<Measurement> =
+    inDayWindow(w).takeIf { it.noiseOrNull(displayStepGrams) != null } ?: this
 private fun linearSlope(days: List<Double>, weights: List<Double>): Double? =
     days.average().let { dMean ->
         days.sumOf { (it - dMean) * (it - dMean) }.takeIf { it >= MIN_VARIANCE }?.let { sdd ->
