@@ -1,6 +1,9 @@
 package com.zghonnyk.domain
 
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.ceil
@@ -16,6 +19,9 @@ import kotlin.math.sqrt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.nanoseconds
+import kotlin.time.DurationUnit
+import kotlin.time.toJavaDuration
 
 const val MILLIS_PER_DAY = 86_400_000.0
 private const val GRID_DECADES = 3.5
@@ -45,6 +51,15 @@ private const val OFF_DIAGONAL_MULTIPLICITY = 2.0           // G_ij и G_ji
 private const val MIN_DF_FINITE_VARIANCE =
     3                // Var(t_ν) = ν/(ν-2) конечна только при ν > 2
 
+private const val MAX_DAYS_UNTIL_PLATEAU = 60
+
+private val DAY = 1.days
+private const val ROUNDING_TOLERANCE_DAYS = 0.1
+val MIN_INTERVAL = 1.days
+
+private fun Duration.roundToDays(): Duration =
+    maxOf(MIN_INTERVAL, ceil(toDouble(DurationUnit.DAYS) - ROUNDING_TOLERANCE_DAYS).days)
+
 private fun expDf(n: Int) = n - EXP_PARAMS
 private fun linearDf(n: Int) = n - LINEAR_PARAMS
 
@@ -73,14 +88,6 @@ fun DryingForecast.Active.moistureAt(wet: Double, tare: Tare): MoistureReading.E
 fun moisturePercent(wet: Double, dry: Double, tare: Tare): Double? =
     (dry - tare.grams()).takeIf { it > 0.0 }
         ?.let { ((wet - dry) / it * PERCENT).coerceAtLeast(0.0) }
-
-private fun isPlausibleTare(grams: Double, minObserved: Double) =
-    grams.isFinite() && grams >= 0.0 && grams < minObserved
-
-fun resolveTare(user: Tare, minObserved: Double): Tare = when (user) {
-    Tare.Unknown -> Tare.Unknown
-    is Tare.Known -> if (isPlausibleTare(user.grams, minObserved)) user else Tare.Unknown
-}
 
 sealed interface MoistureReading {
     val tare: Tare
@@ -131,19 +138,43 @@ fun ExpFit.rateAt(day: Double) = k * amplitude * exp(-k * day)
 
 private data class DecayRegression(val plateau: Double, val amplitude: Double, val rss: Double)
 
+private const val POSITIVE_LOWER_BOUND = 0.0
+
 private fun regressOnDecay(
     k: Double, days: List<Double>, weights: List<Double>, wMean: Double
-): DecayRegression? = days.map { exp(-k * it) }.let { decay ->
-    val xMean = decay.average()
-    val sxx = decay.sumOf { (it - xMean).pow(2) }
-    val amplitude = decay.zip(weights).sumOf { (x, w) -> (x - xMean) * (w - wMean) } / sxx
-    val plateau = wMean - amplitude * xMean
-    if (sxx < MIN_VARIANCE || amplitude <= 0.0 || plateau <= 0.0) null
-    else DecayRegression(
-        plateau,
-        amplitude,
-        decay.zip(weights).sumOf { (x, w) -> (plateau + amplitude * x - w).pow(2) })
+): DecayRegression? = regressOnRegressor(days.map { exp(-k * it) }, weights, wMean)
+
+private fun regressOnRegressor(
+    x: List<Double>, weights: List<Double>, wMean: Double
+): DecayRegression? = regressCentered(x, weights, wMean, x.average())
+
+private fun regressCentered(
+    x: List<Double>, weights: List<Double>, wMean: Double, xMean: Double
+): DecayRegression? =
+    regressWithVariance(x, weights, wMean, xMean, x.sumOf { (it - xMean).pow(2) })
+
+private fun regressWithVariance(
+    x: List<Double>, weights: List<Double>, wMean: Double, xMean: Double, sxx: Double
+): DecayRegression? = sxx.takeIf { it >= MIN_VARIANCE }?.let {
+    regressWithAmplitude(x, weights, wMean, xMean, covariance(x, weights, xMean, wMean) / sxx)
 }
+
+private fun regressWithAmplitude(
+    x: List<Double>, weights: List<Double>, wMean: Double, xMean: Double, amplitude: Double
+): DecayRegression? = decayOrNull(x, weights, amplitude, wMean - amplitude * xMean)
+
+private fun decayOrNull(
+    x: List<Double>, weights: List<Double>, amplitude: Double, plateau: Double
+): DecayRegression? =
+    if (amplitude <= POSITIVE_LOWER_BOUND || plateau <= POSITIVE_LOWER_BOUND) null
+    else DecayRegression(plateau, amplitude, residualSumSquares(x, weights, plateau, amplitude))
+
+private fun covariance(x: List<Double>, y: List<Double>, xMean: Double, yMean: Double): Double =
+    x.zip(y).sumOf { (a, b) -> (a - xMean) * (b - yMean) }
+
+private fun residualSumSquares(
+    x: List<Double>, weights: List<Double>, plateau: Double, amplitude: Double
+): Double = x.zip(weights).sumOf { (xi, w) -> (plateau + amplitude * xi - w).pow(2) }
 
 // F-статистика экспоненты против прямой (на один параметр больше)
 private fun fStatistic(expRmse: Double, linearRmse: Double, n: Int): Double =
@@ -235,24 +266,28 @@ sealed interface DryingForecast {
     data class ConstantRate(
         override val recommendedInterval: Duration?, val rateGramsPerDay: Double
     ) : DryingForecast
+
     sealed interface Active : DryingForecast {
         val currentRate: Double
         val daysUntilPlateau: Int
         val expFit: ExpFit
+        val minSignal: Double
     }
 
     data class StillDrying(
         override val recommendedInterval: Duration?,
         override val currentRate: Double,
         override val daysUntilPlateau: Int,
-        override val expFit: ExpFit
+        override val expFit: ExpFit,
+        override val minSignal: Double
     ) : Active
 
     data class NearPlateau(
         override val recommendedInterval: Duration?,
         override val currentRate: Double,
         override val daysUntilPlateau: Int,
-        override val expFit: ExpFit
+        override val expFit: ExpFit,
+        override val minSignal: Double
     ) : Active
 }
 
@@ -311,10 +346,9 @@ private fun ResidualStats.noise(displayStepGrams: Double): Noise? =
         )
     }?.takeIf { it.df >= MIN_DF_FINITE_VARIANCE }
 
-// Шум весов это свойство весов, а не горшка: считаем по всей истории растения
-fun History.noise(config: DryingConfig): Noise? =
+fun History.noise(config: DryingConfig, window: DayWindow): Noise? =
     flatMap { it.phases }.fold(NO_RESIDUALS) { acc, phase ->
-        acc + phase.measurements.triplets().stats()
+        acc + phase.measurements.within(window).triplets().stats()
     }.noise(config.displayStepGrams)
 
 // Разность двух взвешиваний имеет шум σ·√2; порог детекции при заданном confidence
@@ -387,31 +421,83 @@ private fun List<Measurement>.currentRate(noise: Noise, confidence: Double): Dou
         currentRegime().takeIf { it.size >= MIN_POINTS_FOR_SLOPE }?.significantRate(noise.sigma, t)
     }
 
-fun ActiveDryingPhase.analyzeDrying(config: DryingConfig, noise: Noise?): DryingForecast =
+fun ActiveDryingPhase.analyzeDrying(
+    config: DryingConfig, noise: Noise?, window: DayWindow
+): DryingForecast = measurements.within(window).analyzeSeries(config, noise)
+
+private fun List<Measurement>.analyzeSeries(config: DryingConfig, noise: Noise?): DryingForecast =
     noise?.let { n ->
         n.minSignal(config.confidence)?.let { minSignal ->
-            measurements.currentRate(n, config.confidence).let { rate ->
-                (rate?.let { (minSignal / it).days }).let { interval ->
-                    measurements.fitExponential(n.sigma, config.confidence)
+            currentRate(n, config.confidence).let { rate ->
+                (rate?.let { (minSignal / it).days.roundToDays() }).let { interval ->
+                    fitExponential(n.sigma, config.confidence)
                         ?.takeIf { it.isIdentifiable }
-                        ?.toActive(config.epsilon, minSignal, interval)
+                        ?.toActive(minSignal, interval)
                         ?: rate?.let { DryingForecast.ConstantRate(interval, it) }
-                        ?: DryingForecast.InsufficientData(null)
+                        ?: DryingForecast.InsufficientData(MIN_INTERVAL)
                 }
             }
         }
-    } ?: DryingForecast.InsufficientData(null)
+    } ?: DryingForecast.InsufficientData(MIN_INTERVAL)
 
-private fun ExpFit.toActive(
-    epsilon: Double, minSignal: Double, fallback: Duration?
-): DryingForecast.Active = rateAt(lastDay).let { rate ->
-    (optimalInterval(amplitude * exp(-k * lastDay), k, minSignal) ?: fallback).let { interval ->
-        daysUntilPlateau(epsilon, lastDay).let { days ->
-            if (rate <= epsilon) DryingForecast.NearPlateau(interval, rate, days, this)
-            else DryingForecast.StillDrying(interval, rate, days, this)
-        }
+private fun anchorOn(date: LocalDate, anchor: Duration, zone: ZoneId): Instant =
+    date.atTime(LocalTime.ofNanoOfDay(anchor.inWholeNanoseconds)).atZone(zone).toInstant()
+
+fun readyAt(
+    lastWeighedAt: Instant?, interval: Duration?, anchor: Duration?, zone: ZoneId
+): Instant? = lastWeighedAt?.let { last ->
+    interval?.let { last.plus(it.toJavaDuration()) }?.let { earliest ->
+        anchor?.let { a ->
+            earliest.atZone(zone).toLocalDate().let { day ->
+                anchorOn(day, a, zone).takeIf { it >= earliest } ?: anchorOn(
+                    day.plusDays(1),
+                    a,
+                    zone
+                )
+            }
+        } ?: earliest
     }
 }
+
+internal fun Instant.timeOfDay(zone: ZoneId): Duration =
+    atZone(zone).toLocalTime().toNanoOfDay().nanoseconds
+
+internal fun circularGap(a: Duration, b: Duration): Duration =
+    (a - b).absoluteValue.let { d -> minOf(d, DAY - d) }
+
+fun List<Measurement>.inferredAnchor(tolerance: Duration, zone: ZoneId): Duration? =
+    map { it.timestamp.timeOfDay(zone) }.let { times ->
+        times.asReversed().maxByOrNull { center ->
+            times.count { circularGap(it, center) <= tolerance }
+        }
+    }
+
+
+private fun ExpFit.toActive(minSignal: Double, fallback: Duration?): DryingForecast.Active =
+    remainingAt(lastDay).let { remaining ->
+        daysUntilIndistinguishable(minSignal, lastDay).let { days ->
+            if (remaining <= minSignal) DryingForecast.NearPlateau(
+                null,
+                rateAt(lastDay),
+                days,
+                this,
+                minSignal
+            )
+            else DryingForecast.StillDrying(
+                optimalInterval(remaining, k, minSignal) ?: fallback,
+                rateAt(lastDay),
+                days,
+                this,
+                minSignal
+            )
+        }
+    }
+
+private fun ExpFit.remainingAt(day: Double): Double = amplitude * exp(-k * day)
+
+private fun ExpFit.daysUntilIndistinguishable(minSignal: Double, day: Double): Int =
+    ceil(ln(amplitude / minSignal) / k - day).toInt().coerceIn(0, MAX_DAYS_UNTIL_PLATEAU)
+
 
 private fun calculateRate(previous: Measurement, current: Measurement): MeasurementWithRate =
     (current.timestamp daysSince previous.timestamp).let { days ->
@@ -439,7 +525,7 @@ private fun optimalInterval(remaining: Double, k: Double, minSignal: Double): Du
         maxOf(
             -ln(1.0 - minSignal / r) / k, sqrt(QUADRATIC_TERM_DIVISOR * minSignal / r) / k
         )
-    }?.takeUnless { it.isNaN() }?.days
+    }?.takeUnless { it.isNaN() }?.days?.roundToDays()
 
 data class DryingConfig(
     val epsilon: Double = 1.0,
@@ -449,8 +535,19 @@ data class DryingConfig(
     val sigmaFloor: Double = 5.0,
     val growthUncertaintyPerDay: Double = 2.0,
     val drainageSettle: Duration = 6.hours,
-    val capacityQuantile: Double = 0.5
+    val capacityQuantile: Double = 0.5,
+    val anchorTolerance: Duration = 1.hours
 )
+
+data class DayWindow(val anchor: Duration?, val tolerance: Duration, val zone: ZoneId)
+
+private fun List<Measurement>.inDayWindow(w: DayWindow): List<Measurement> =
+    w.anchor?.let { a ->
+        filter { circularGap(it.timestamp.timeOfDay(w.zone), a) <= w.tolerance }
+    } ?: this
+
+private fun List<Measurement>.within(w: DayWindow): List<Measurement> =
+    inDayWindow(w).takeIf { it.size >= MIN_POINTS_FOR_EXP_FIT } ?: this
 
 private fun linearSlope(days: List<Double>, weights: List<Double>): Double? =
     days.average().let { dMean ->
@@ -471,12 +568,8 @@ private fun linearRmse(days: List<Double>, weights: List<Double>): Double =
 
 private fun intercept(wMean: Double, slope: Double, dMean: Double): Double = wMean - slope * dMean
 
-private fun ExpFit.daysUntilPlateau(epsilon: Double, day: Double): Int =
-    if (rateAt(day) <= epsilon) 0
-    else ceil((ln(k * amplitude / epsilon) / k) - day).toInt()
-
-fun ExpFit.daysUntilPlateauAt(now: Instant, epsilon: Double): Int =
-    daysUntilPlateau(epsilon, day = maxOf(now daysSince t0, lastDay))
+fun ExpFit.daysUntilPlateauAt(now: Instant, minSignal: Double): Int =
+    daysUntilIndistinguishable(minSignal, maxOf(now daysSince t0, lastDay))
 
 sealed interface Verdict {
     data object Plausible : Verdict
@@ -586,112 +679,41 @@ fun assessMeasurement(
 // Интервал взвешивания после полива по данным предыдущих фаз той же эпохи
 // ---------------------------------------------------------------------------
 
-private data class DecaySeries(
-    val days: List<Double>, val weights: List<Double>, val startedBy: PhaseStart
-) {
-    private val wMean = weights.average()
-    fun regress(k: Double): DecayRegression? = regressOnDecay(k, days, weights, wMean)
+private const val CAUCHY_DF = 1
+private const val DF_PER_TERM = 2           // каждый член ряда добавляет две степени свободы, он же модуль чётности
+private const val UNIT = 1.0                // единица в множителях Валлиса (2j∓1)/(2j) и начальный коэффициент ряда
+private const val EVEN_FIRST_POWER = 0      // чётное ν: ряд по cos^(2j)
+private const val ODD_FIRST_POWER = 1       // нечётное ν: ряд по cos^(2j+1)
+private const val TWO_OVER_PI = 2.0 / PI
+
+private fun termCount(nu: Int): Int = (nu - DF_PER_TERM) / DF_PER_TERM
+
+private fun evenRatio(j: Int): Double = (DF_PER_TERM * j - UNIT) / (DF_PER_TERM * j)
+
+private fun oddRatio(j: Int): Double = (DF_PER_TERM * j) / (DF_PER_TERM * j + UNIT)
+
+private fun coefficients(terms: Int, ratio: (Int) -> Double): List<Double> =
+    (1..terms).runningFold(UNIT) { coef, j -> coef * ratio(j) }
+
+private fun series(cosine: Double, coefs: List<Double>, firstPower: Int): Double =
+    coefs.withIndex().sumOf { (j, coef) -> coef * cosine.pow(DF_PER_TERM * j + firstPower) }
+
+private fun evenMass(theta: Double, nu: Int): Double =
+    sin(theta) * series(cos(theta), coefficients(termCount(nu), ::evenRatio), EVEN_FIRST_POWER)
+
+private fun oddMass(theta: Double, nu: Int): Double =
+    TWO_OVER_PI * (theta + sin(theta) * series(
+        cos(theta), coefficients(termCount(nu), ::oddRatio), ODD_FIRST_POWER
+    ))
+
+private fun massAt(theta: Double, nu: Int): Double = when {
+    nu == CAUCHY_DF -> TWO_OVER_PI * theta
+    nu % DF_PER_TERM == 0 -> evenMass(theta, nu)
+    else -> oddMass(theta, nu)
 }
 
-private data class PooledDecay(val k: Double, val wateredAmplitude: Double)
-
-private fun AnalyzedPhase.decaySeries(): DecaySeries = phase.measurements.let { ms ->
-    ms.first().timestamp.let { t0 ->
-        DecaySeries(
-            ms.map { it.timestamp daysSince t0 }, ms.map { it.weightGrams }, phase.startedBy
-        )
-    }
-}
-
-// Общий k для всех фаз: профильный МНК (у каждой фазы свои плато и амплитуда).
-// Шум весов одинаков во всех фазах, поэтому сумма RSS без весов даёт оценку максимального правдоподобия.
-private fun List<DecaySeries>.pooledRss(k: Double): Double? =
-    fold<DecaySeries, Double?>(0.0) { acc, s ->
-        acc?.let { total ->
-            s.regress(k)?.let { total + it.rss }
-        }
-    }
-
-// Амплитуда на первом взвешивании после полива: только фазы, начатые поливом
-private fun List<DecaySeries>.wateredAmplitude(k: Double): Double? =
-    filter { it.startedBy is PhaseStart.Watering }.mapNotNull { it.regress(k)?.amplitude }
-        .takeIf { it.isNotEmpty() }?.average()
-
-private fun List<DecaySeries>.pooledDecay(): PooledDecay? =
-    takeIf { it.isNotEmpty() }?.let { series ->
-        kCandidates(series.maxOf { it.days.last() }).mapNotNull { k ->
-            series.pooledRss(k)?.let { rss -> k to rss }
-        }.minByOrNull { (_, rss) -> rss }?.first?.let { k ->
-            series.wateredAmplitude(k)?.let { PooledDecay(k, it) }
-        }
-    }
-
-private fun List<Measurement>.elapsedDays(): Double =
-    firstOrNull()?.let { first -> last().timestamp daysSince first.timestamp } ?: 0.0
-
-private fun AnalyzedPhase.needsPriorInterval(): Boolean =
-    phase.startedBy is PhaseStart.Watering && forecast is DryingForecast.InsufficientData && forecast.recommendedInterval == null
-
-private fun List<AnalyzedPhase>.currentEpoch(): List<AnalyzedPhase> =
-    subList(indexOfLast { it.phase.startedBy is PhaseStart.Repotting }.coerceAtLeast(0), size)
-
-// Сухой вес по последней идентифицируемой фазе; обрезки после неё уменьшают его на removedGrams
-// (если вес обрезанного неизвестен, сухой вес неизвестен)
-private fun List<AnalyzedPhase>.dryWeightBeforeCurrent(): Double? = dropLast(1).let { previous ->
-    previous.indexOfLast { it.forecast is DryingForecast.Active }.takeIf { it >= 0 }?.let { i ->
-        previous.drop(i + 1).map { it.phase.startedBy }.filterIsInstance<PhaseStart.Pruning>()
-            .fold<PhaseStart.Pruning, Double?>(
-                (previous[i].forecast as DryingForecast.Active).expFit.plateauWeight
-            ) { dry, pruning -> dry?.let { d -> pruning.removedGrams?.let { d - it } } }
-    }
-}
-
-// Остаток воды: фактический вес минус сухой вес; если данных не хватает, средняя амплитуда прошлых поливов
-private fun List<AnalyzedPhase>.remainingWater(decay: PooledDecay): Double =
-    last().phase.measurements.let { ms ->
-        ms.lastOrNull()?.weightGrams?.let { wet -> dryWeightBeforeCurrent()?.let { wet - it } }
-            ?: (decay.wateredAmplitude * exp(-decay.k * ms.elapsedDays()))
-    }
-
-// Последний элемент: текущая фаза; эпоха вырезается по последнему Repotting
-fun List<AnalyzedPhase>.priorInterval(config: DryingConfig, noise: Noise?): Duration? =
-    currentEpoch().takeIf { it.lastOrNull()?.needsPriorInterval() == true }?.let { epoch ->
-        noise?.minSignal(config.confidence)?.let { minSignal ->
-            epoch.dropLast(1).filter { it.forecast is DryingForecast.Active }
-                .map { it.decaySeries() }.pooledDecay()?.let { decay ->
-                    optimalInterval(
-                        epoch.remainingWater(decay), decay.k, minSignal
-                    )
-                }
-        }
-    }
-
-// ---------------------------------------------------------------------------
-// Распределение Стьюдента
-// ---------------------------------------------------------------------------
-
-private fun centralMass(t: Double, nu: Int): Double {
-    val theta = atan(t / sqrt(nu.toDouble()))
-    if (nu == 1) return 2.0 * theta / PI
-    val c = cos(theta)
-    return if (nu % 2 == 0) {
-        var coef = 1.0
-        var sum = 1.0
-        for (j in 1..(nu - 2) / 2) {
-            coef *= (2.0 * j - 1) / (2.0 * j)
-            sum += coef * c.pow(2 * j)
-        }
-        sin(theta) * sum
-    } else {
-        var coef = 1.0
-        var bracket = c
-        for (j in 1..(nu - 3) / 2) {
-            coef *= (2.0 * j) / (2.0 * j + 1)
-            bracket += coef * c.pow(2 * j + 1)
-        }
-        2.0 / PI * (theta + sin(theta) * bracket)
-    }
-}
+private fun centralMass(t: Double, nu: Int): Double =
+    massAt(atan(t / sqrt(nu.toDouble())), nu)
 
 private const val MIN_DEGREES_OF_FREEDOM = 1
 private const val MIN_CONFIDENCE = 0.0

@@ -8,10 +8,12 @@ import com.zghonnyk.domain.ActiveDryingPhase
 import com.zghonnyk.domain.AnalyzedPhase
 import com.zghonnyk.domain.CareOverviewStat
 import com.zghonnyk.domain.CareStatistics
+import com.zghonnyk.domain.DayWindow
 import com.zghonnyk.domain.DryingConfig
 import com.zghonnyk.domain.DryingForecast
 import com.zghonnyk.domain.Either
 import com.zghonnyk.domain.Epoch
+import com.zghonnyk.domain.MIN_INTERVAL
 import com.zghonnyk.domain.Measurement
 import com.zghonnyk.domain.MeasurementId
 import com.zghonnyk.domain.Noise
@@ -28,8 +30,10 @@ import com.zghonnyk.domain.eitherCatching
 import com.zghonnyk.domain.flatMap
 import com.zghonnyk.domain.fold
 import com.zghonnyk.domain.generatePlantName
+import com.zghonnyk.domain.inferredAnchor
 import com.zghonnyk.domain.latestMoisture
 import com.zghonnyk.domain.noise
+import com.zghonnyk.domain.readyAt
 import com.zghonnyk.domain.splitIntoPhases
 import com.zghonnyk.domain.state.Cmd
 import com.zghonnyk.domain.state.PlantIntent
@@ -77,12 +81,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.toJavaDuration
 
 interface PlantEffects {
     fun attach(
@@ -148,14 +151,11 @@ class PlantEffectsImpl(
         this.emitEffect = emitEffect
     }
 
-    private val phaseAnalysisCache =
-        java.util.concurrent.ConcurrentHashMap<Pair<List<Measurement>, Noise?>, DryingForecast>()
-
-    private fun analyzeCached(measurements: List<Measurement>, noise: Noise?): DryingForecast =
-        if (measurements.isEmpty()) DryingForecast.InsufficientData(null)
-        else phaseAnalysisCache.getOrPut(measurements to noise) {
-            ActiveDryingPhase(measurements).analyzeDrying(config, noise)
-        }
+    private fun analyze(
+        measurements: List<Measurement>, noise: Noise?, window: DayWindow
+    ): DryingForecast =
+        if (measurements.isEmpty()) DryingForecast.InsufficientData(MIN_INTERVAL)
+        else ActiveDryingPhase(measurements).analyzeDrying(config, noise, window)
 
     override fun observePlants(
         sort: PlantSort,
@@ -182,18 +182,27 @@ class PlantEffectsImpl(
                 )
             }
             val phases = splitIntoPhases(measurements, emptyList())
-            val noise = listOf(Epoch(phases)).noise(config)
-            val analyzedPhases = phases.map { phase ->
-                AnalyzedPhase(phase, analyzeCached(phase.measurements, noise))
-            }
 
-            val currentAnalyzed = analyzedPhases.lastOrNull()
-            val activeMeasurements = currentAnalyzed?.phase?.measurements.orEmpty()
-            val forecast = currentAnalyzed?.forecast ?: DryingForecast.InsufficientData(null)
+
+
+
 
             val lastWeighedAt = row.last_weighed_at?.let(Instant::ofEpochMilli)
             val pot: Tare = row.tare_grams?.let { Tare.Known(it) } ?: Tare.Unknown
 
+            val zoneId = ZoneId.systemDefault()
+            val anchor = activeRows
+                .map { Measurement(MeasurementId(it.id), PlantId(it.plant_id), Instant.ofEpochMilli(it.timestamp), it.weight_grams) }
+                .sortedBy { it.timestamp }
+                .inferredAnchor(config.anchorTolerance, zoneId)
+            val window = DayWindow(anchor, config.anchorTolerance, zoneId)
+            val noise = listOf(Epoch(phases)).noise(config, window)
+            val analyzedPhases = phases.map { phase ->
+                AnalyzedPhase(phase, analyze(phase.measurements, noise, window))
+            }
+            val currentAnalyzed = analyzedPhases.lastOrNull()
+            val activeMeasurements = currentAnalyzed?.phase?.measurements.orEmpty()
+            val forecast = currentAnalyzed?.forecast ?: DryingForecast.InsufficientData(null)
             PlantFacts(
                 id = plantId,
                 name = row.plant_name,
@@ -207,7 +216,7 @@ class PlantEffectsImpl(
                 speciesId = row.species_id,
                 hasWatering = row.has_watering != 0L,
                 activeMeasurements = activeMeasurements,
-                readyAt = readyAt(lastWeighedAt, forecast.recommendedInterval),
+                readyAt = readyAt(lastWeighedAt, forecast.recommendedInterval, anchor, zoneId),
                 moisture = analyzedPhases.latestMoisture(pot),
                 timeline = timeline(emptyList(), emptyList()),
                 plantPhoto = row.photo_path,
@@ -218,6 +227,7 @@ class PlantEffectsImpl(
                 ),
             )
         }
+
 
         when (sort) {
             is PlantSort.ByWeightingInterval -> {
@@ -237,6 +247,7 @@ class PlantEffectsImpl(
             else -> facts
         }
     }.flowOn(Dispatchers.Default)
+
 
     override fun observeSearchPlantIds(query: String): Flow<Set<PlantId>> {
         val trimmed = query.trim()
@@ -747,6 +758,5 @@ class PlantEffectsImpl(
         }
     }
 
-    private fun readyAt(lastWeighedAt: Instant?, interval: Duration?): Instant? =
-        lastWeighedAt?.let { last -> interval?.let { last.plus(it.toJavaDuration()) } }
+
 }
